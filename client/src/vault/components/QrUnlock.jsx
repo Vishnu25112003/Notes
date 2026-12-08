@@ -79,7 +79,7 @@ export default function QrUnlock({ onBack }) {
           </div>
           <ol className="v-qr-steps">
             <li>Open your phone's camera and point it at the code.</li>
-            <li>Tap the link, then confirm with your fingerprint on the phone.</li>
+            <li>Tap the link. Your phone asks for your fingerprint; its own vault stays locked.</li>
             <li>Check the phone shows <strong className="mono tnum">{code || '··· ···'}</strong></li>
           </ol>
           <p className="v-hint tnum" role="status" style={{ textAlign: 'center' }}>
