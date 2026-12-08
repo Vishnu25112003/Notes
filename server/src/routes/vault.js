@@ -18,13 +18,14 @@ router.post('/lock', v.lock);
 router.post('/link', link.startLink);
 router.get('/link/:id', link.pollLink);
 router.delete('/link/:id', link.cancelLink);
+// Phone side: scanning the QR shows the request straight away, even while the phone's vault is locked
+router.get('/link/:id/info', link.linkInfo);
 
 router.use(requireVaultTicket);
 
 router.get('/meta', v.getMeta);
 
-// QR unlock: the phone side needs an unlocked vault
-router.get('/link/:id/info', link.linkInfo);
+// QR unlock: approving needs the ticket the phone's fingerprint step-up just issued
 router.post('/link/:id/approve', link.approveLink);
 router.put('/meta/password', v.changePassword);
 router.put('/meta/recovery', v.changeRecovery);

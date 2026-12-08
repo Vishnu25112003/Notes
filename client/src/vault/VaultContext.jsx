@@ -268,29 +268,36 @@ export function VaultProvider({ children }) {
 
   // Phone: a fresh step-up that also yields the raw Vault Key, to encrypt for the PC.
   // Fingerprint (PRF) or authenticator code + master password; the server requires it within 2 minutes.
+  // Works while this phone's vault is locked: the key is only held long enough to seal it for the PC,
+  // and the phone itself stays locked.
   const rawForTransfer = useCallback(async ({ method, code, password }) => {
     if (method === 'passkey') {
       return duringCeremony(async () => {
-        const m = metaRef.current;
         const device = getDeviceCredential();
         const { options, prfSalts } = await vaultApi.stepUpOptions();
         const only = device && options.allowCredentials.some(c => c.id === device) ? device : undefined;
         const { credential, prf, credentialID } = await assertWithPrf(options, prfSalts, { onlyCredential: only });
-        await vaultApi.stepUpVerify(credential);
-        const pk = m.passkeys.find(p => p.credentialID === credentialID);
         try {
-          return await unwrapVaultKeyRaw(await prfKek(prf), pk.wrappedKey, SLOT.prf(credentialID));
+          await vaultApi.stepUpVerify(credential);
+          const m = metaRef.current || await getMetaOnline();
+          const pk = m.passkeys.find(p => p.credentialID === credentialID);
+          if (!pk) throw new Error('This fingerprint passkey is no longer enrolled. Use your authenticator code + master password.');
+          const raw = await unwrapVaultKeyRaw(await prfKek(prf), pk.wrappedKey, SLOT.prf(credentialID)).catch(() => {
+            throw new Error("This fingerprint couldn't open the vault. Use your authenticator code + master password.");
+          });
+          setDeviceCredential(credentialID);
+          return raw;
         } finally { wipe(prf); }
       });
     }
     await vaultApi.stepUpTotp(code);
-    const m = metaRef.current;
+    const m = metaRef.current || await getMetaOnline();
     try {
       return await unwrapVaultKeyRaw(await passwordKek(password, m.kdf), m.wrappedKeyPwd, SLOT.pwd);
     } catch {
       throw new Error('Wrong master password');
     }
-  }, [duringCeremony]);
+  }, [duringCeremony, getMetaOnline]);
 
   // ── Re-verify gate for reveal / copy / delete / export ──────────────────────
 

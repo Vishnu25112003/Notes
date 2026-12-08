@@ -3,7 +3,7 @@ import VaultLink from '../models/VaultLink.js';
 import { issueTicket } from '../lib/vaultTicket.js';
 import { getRequestToken, hashToken } from '../lib/session.js';
 
-// "Unlock this PC with my phone": the PC shows a QR, the phone (already unlocked, fresh fingerprint) answers
+// "Unlock this PC with my phone": the PC shows a QR, the phone confirms with a fresh fingerprint and answers
 // with the Vault Key encrypted to the PC's one-time public key. The server checks who may do what and relays
 // the ciphertext; it never holds anything it could decrypt.
 
@@ -54,7 +54,7 @@ export async function cancelLink(req, res) {
   res.json({ ok: true });
 }
 
-// Phone (vault ticket required): what is asking? Only the same account can see it.
+// Phone (login session only): what is asking? Only the same account can see it, and only the device name.
 export async function linkInfo(req, res) {
   if (!OBJECT_ID.test(req.params.id)) return bad(res, 'Invalid request');
   const link = await VaultLink.findOne({ _id: req.params.id, userId: req.user.id });

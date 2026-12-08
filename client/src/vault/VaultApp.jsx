@@ -70,10 +70,14 @@ function ForcedReset() {
 
 function Body() {
   const { phase, loadError, refreshStatus, mustResetPassword, reverify, conflicts } = useVault();
+  const { pathname } = useLocation();
   const unlocked = phase === 'unlocked';
+  // Scanned the PC's QR: go straight to the fingerprint prompt. The phone's own vault is not opened.
+  const approving = /^\/vault\/link\/?$/.test(pathname) && (phase === 'locked' || phase === 'unlocked');
 
   let content;
   if (phase === 'loading') content = <Loader fullScreen />;
+  else if (approving) content = <main className="v-main" id="vault-main"><LinkApprove /></main>;
   else if (phase === 'error') {
     content = (
       <div className="v-center">
@@ -101,7 +105,6 @@ function Body() {
           <Route path="trash" element={<TrashPage />} />
           <Route path="health" element={<HealthPage />} />
           <Route path="settings" element={<SettingsPage />} />
-          <Route path="link" element={<LinkApprove />} />
           <Route path="*" element={<Navigate to="/vault" replace />} />
         </Routes>
       </main>
@@ -110,10 +113,10 @@ function Body() {
 
   return (
     <div className="vault">
-      <TopBar unlocked={unlocked && !mustResetPassword} />
+      <TopBar unlocked={unlocked && !mustResetPassword && !approving} />
       {content}
-      {unlocked && reverify && <ReverifyDialog key={reverify.reason + String(!!reverify.passwordOnly)} />}
-      {unlocked && !reverify && conflicts[0] && <ConflictDialog key={conflicts[0].id} conflict={conflicts[0]} />}
+      {unlocked && !approving && reverify && <ReverifyDialog key={reverify.reason + String(!!reverify.passwordOnly)} />}
+      {unlocked && !approving && !reverify && conflicts[0] && <ConflictDialog key={conflicts[0].id} conflict={conflicts[0]} />}
     </div>
   );
 }
