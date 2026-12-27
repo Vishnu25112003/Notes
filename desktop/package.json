@@ -1,0 +1,16 @@
+{
+  "name": "notespace-desktop",
+  "productName": "Notespace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Notespace for Windows",
+  "author": "Notespace",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "npm run build --prefix ../client && electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

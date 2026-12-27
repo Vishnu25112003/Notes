@@ -1,0 +1,96 @@
+// Runs the real server against a throwaway in-memory database. Never touches the live one:
+// every setting is given here, so nothing is read from server/.env.
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+
+const serverDir = fileURLToPath(new URL('../server/', import.meta.url));
+const require = createRequire(serverDir + 'package.json');
+const { generate } = require('otplib');
+const mongoose = require('mongoose');
+
+export const ORIGIN = 'http://localhost:4173';
+
+export async function startServer({ port = 0 } = {}) {
+  port ||= 20000 + Math.floor(Math.random() * 20000);
+  const mongo = await MongoMemoryServer.create();
+  const uri = mongo.getUri('notespace_test');
+  const child = spawn(process.execPath, ['src/server.js'], {
+    cwd: serverDir,
+    env: {
+      SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
+      NODE_ENV: 'test', PORT: String(port), MONGODB_URI: uri, CLIENT_ORIGIN: ORIGIN,
+      TOTP_ENC_KEY: randomBytes(32).toString('base64'), RP_ID: 'localhost', RP_ORIGIN: ORIGIN, TRUST_PROXY: '',
+      CLOUDINARY_CLOUD_NAME: '', CLOUDINARY_API_KEY: '', CLOUDINARY_API_SECRET: '', GROQ_API_KEY: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  child.stdout.on('data', d => { log += d; });
+  child.stderr.on('data', d => { log += d; });
+
+  const base = `http://localhost:${port}/api`;
+  for (let i = 0; ; i++) {
+    if (await fetch(`${base}/health`).then(r => r.ok, () => false)) break;
+    if (child.exitCode !== null || i > 150) throw new Error(`Test server did not start:\n${log}`);
+    await new Promise(r => setTimeout(r, 200));
+  }
+  const db = await mongoose.createConnection(uri).asPromise();
+
+  return {
+    base, port, db,
+    log: () => log,
+    // A code works once per 30 s; forgetting the last one lets a test use the next straight away
+    allowCodeReuse: username => db.collection('users').updateOne({ username }, { $set: { totpLastStep: null } }),
+    async stop() {
+      await db.close();
+      child.kill();
+      await mongo.stop();
+    },
+  };
+}
+
+export const totp = secret => generate({ secret });
+
+// One signed-in browser: keeps its cookies and returns { status, data }
+export function client(base) {
+  const jar = new Map();
+  const call = async (method, path, body, headers = {}) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json', Origin: ORIGIN,
+        Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    for (const c of res.headers.getSetCookie()) {
+      const [, name, value] = c.match(/^([^=]+)=([^;]*)/);
+      if (value) jar.set(name, value); else jar.delete(name);
+    }
+    return { status: res.status, data: await res.json().catch(() => null), headers: res.headers };
+  };
+  return {
+    jar,
+    get: (p, h) => call('GET', p, undefined, h),
+    post: (p, b = {}, h) => call('POST', p, b, h),
+    put: (p, b, h) => call('PUT', p, b, h),
+    patch: (p, b, h) => call('PATCH', p, b, h),
+    delete: (p, b, h) => call('DELETE', p, b, h),
+  };
+}
+
+export async function register(server, username) {
+  const c = client(server.base);
+  const { data } = await c.post('/auth/register/totp-setup', { username });
+  const res = await c.post('/auth/register/totp-verify', { username, code: await totp(data.secret) });
+  if (res.status !== 200) throw new Error(`Could not register ${username}: ${JSON.stringify(res.data)}`);
+  return Object.assign(c, { username, secret: data.secret });
+}
+
+export const doc = (...lines) => ({
+  type: 'doc',
+  content: lines.map(l => (typeof l === 'string' ? { type: 'paragraph', content: [{ type: 'text', text: l }] } : l)),
+});

@@ -1,0 +1,14 @@
+{
+  "name": "notespace-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "server": "node start-server.js",
+    "test": "node --test",
+    "screens": "node screens.js"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.1.0",
+    "playwright": "^1.65.1"
+  }
+}
