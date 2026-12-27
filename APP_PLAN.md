@@ -3,7 +3,7 @@
 Turn the Notespace website into an Android app and a Windows app with the **same design and every feature**, working online and offline.
 
 **Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for a real-phone fingerprint test and your OK to deploy the server change.
-**Branch:** `app-version`. The live website and server stay untouched until you approve a deploy.
+**Branch:** `app`. New here? Read `HANDOFF.md` first. The live website and server stay untouched until you approve a deploy.
 
 ## Rules
 
