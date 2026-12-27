@@ -1,42 +1,85 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
-import { chromium } from 'playwright';
+import { openWindows, signIn } from './apps.js';
+import { register, startServer } from './testServer.js';
 
-// Needs a built website first: npm run build --prefix client
-const desktop = fileURLToPath(new URL('../desktop/', import.meta.url));
-let app, browser, page, profile;
+// Needs the built app pages first: npm run build:app --prefix client
+let server, user, app, page, note, section;
+const reopen = async () => {
+  await app.close({ keepProfile: true });
+  app = await openWindows(`http://localhost:${server.port}`, { profile: app.profile });
+  page = app.page;
+};
 before(async () => {
-  profile = await mkdtemp(join(tmpdir(), 'ns-desktop-'));
-  // Playwright's own Electron launcher fails with this Electron version, so connect over the debugging port
-  app = spawn(createRequire(desktop + 'package.json')('electron'), [desktop, `--user-data-dir=${profile}`, '--remote-debugging-port=0']);
-  const url = await new Promise((resolve, reject) => {
-    app.stderr.on('data', d => { const m = String(d).match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
-    app.on('exit', code => reject(new Error(`The app closed with code ${code}`)));
-  });
-  browser = await chromium.connectOverCDP(url);
-  const [context] = browser.contexts();
-  page = context.pages()[0] ?? await context.waitForEvent('page');
+  server = await startServer();
+  user = await register(server, 'desktopUser');
+  note = (await user.post('/notes', { title: 'From the server' })).data;
+  section = (await user.post('/sections', { title: 'Book' })).data;
+  app = await openWindows(`http://localhost:${server.port}`);
+  page = app.page;
 });
-after(async () => {
-  await browser?.close();
-  if (app && app.exitCode === null) { app.kill(); await new Promise(r => app.once('exit', r)); }
-  await rm(profile, { recursive: true, force: true, maxRetries: 5 });
-});
+after(async () => { await app?.close({ keepProfile: false }); await server?.stop(); });
 
 test('opens on the sign-in screen from the bundled files', async () => {
   await page.getByText('Enter your username to continue').waitFor({ timeout: 20000 });
   assert.equal(new URL(page.url()).protocol, 'app:');
   await page.screenshot({ path: fileURLToPath(new URL('./output/windows-app.png', import.meta.url)) });
 });
+test('the website fonts come with the app', async () => {
+  const outside = [];
+  page.on('request', r => { if (/^https?:/.test(r.url())) outside.push(r.url()); });
+  await page.reload();
+  await page.getByText('Enter your username to continue').waitFor();
+  assert.ok(await page.evaluate(async () => {
+    await document.fonts.ready;
+    return ['Space Grotesk', 'JetBrains Mono'].every(f => [...document.fonts].some(x => x.family.includes(f) && x.status === 'loaded'));
+  }));
+  assert.deepEqual(outside, []);
+});
+test('signs in with a code; the page never sees the cookie; the sign-in survives a restart', async () => {
+  await signIn(page, app.home, server, user);
+  await page.goto('app://notespace/simple');
+  await page.getByText('From the server').waitFor();
+  assert.equal(await page.evaluate(() => document.cookie), '');
+  await reopen();
+  await page.getByText('Simple Mode').waitFor();
+});
+test('the theme is remembered after a restart', async () => {
+  const theme = () => page.evaluate(() => document.documentElement.getAttribute('data-theme') || document.documentElement.className);
+  const first = await theme();
+  await page.getByRole('button', { name: /theme|light|dark/i }).first().click();
+  const second = await theme();
+  assert.notEqual(first, second);
+  await reopen();
+  await page.getByText('Simple Mode').waitFor();
+  assert.equal(await theme(), second);
+});
+test('the window size is saved on closing and used on opening', async () => {
+  const file = join(app.profile, 'window.json');
+  await app.close({ keepProfile: true });
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  assert.ok(saved.bounds.width >= 360);
+  await writeFile(file, JSON.stringify({ ...saved, maximized: false, bounds: { x: 60, y: 40, width: 900, height: 700 } }));
+  app = await openWindows(`http://localhost:${server.port}`, { profile: app.profile });
+  page = app.page;
+  await page.getByText('Simple Mode').waitFor();
+  assert.deepEqual(await page.evaluate(() => [outerWidth, outerHeight]), [900, 700]);
+});
+test('Ctrl+K goes to search', async () => {
+  await page.goto(`app://notespace/sections/${section._id}`);
+  await page.getByPlaceholder(/Search all notes/).waitFor();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('server');
+  await page.getByRole('button', { name: /From the server/ }).click();
+  await page.waitForURL(`**/simple/${note._id}`);
+});
 test('a deep page reloads, and encryption and storage are available', async () => {
-  await page.goto('app://notespace/simple/abc');
-  await page.getByText('Notespace').first().waitFor();
+  await page.goto(`app://notespace/simple/${note._id}`);
+  await page.reload();
+  await page.locator('.tiptap').waitFor();
   assert.ok(await page.evaluate(() => isSecureContext && !!crypto.subtle && !!indexedDB));
 });
 test('files outside the app cannot be read, and the page has no Node access', async () => {
@@ -45,7 +88,8 @@ test('files outside the app cannot be read, and the page has no Node access', as
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
 });
 test('cannot navigate away to another website', async () => {
-  await page.evaluate(() => { location.href = 'https://example.com/'; });
+  // An address no browser opens, so the test does not pop up a real browser window
+  await page.evaluate(() => { location.href = 'data:text/html,outside'; });
   await page.waitForTimeout(500);
   assert.ok(page.url().startsWith('app://notespace/'));
 });

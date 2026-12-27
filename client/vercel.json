@@ -15,7 +15,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-RrXAmPDj6nICY3LIze9VK1Crg6EVs7pSEfpAtJXfFsM=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://esm.sh; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self' https://esm.sh https://res.cloudinary.com https://api.pwnedpasswords.com; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+          "value": "default-src 'self'; script-src 'self' 'sha256-RrXAmPDj6nICY3LIze9VK1Crg6EVs7pSEfpAtJXfFsM=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data: https://esm.sh; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self' https://esm.sh https://res.cloudinary.com https://api.pwnedpasswords.com; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
         },
         {
           "key": "X-Content-Type-Options",

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "server": "node start-server.js",
-    "test": "node --test",
+    "test": "node --test --test-concurrency=1",
     "screens": "node screens.js"
   },
   "devDependencies": {

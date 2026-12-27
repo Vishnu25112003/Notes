@@ -3,7 +3,11 @@ import '@excalidraw/excalidraw/index.css';
 import { getDrawing, updateDrawing, exportDrawing } from '../../api/drawings.js';
 import { solveDrawing } from '../../api/solve.js';
 import { useTheme } from '../../context/ThemeContext.jsx';
+import { useBackClose } from '../../lib/platform.js';
 import PowerButton from '../ui/power-button.jsx';
+
+// Fonts are copied next to the page at build time (vite.config.js), so drawing works offline
+window.EXCALIDRAW_ASSET_PATH = '/';
 
 const ExcalidrawLazy = lazy(() =>
   import('@excalidraw/excalidraw').then(m => ({ default: m.Excalidraw }))
@@ -66,6 +70,9 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
     showToast(next ? 'Auto mode ON' : 'Auto mode OFF');
   }, [showToast]);
 
+  // The note underneath still has the cursor, which would open the phone keyboard over the drawing
+  useEffect(() => { document.activeElement?.blur(); }, []);
+
   useEffect(() => {
     if (!drawingId) return;
     getDrawing(drawingId)
@@ -108,6 +115,9 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
       setSaving(false);
     }
   }, [excalidrawAPI, drawingId, onSaved]);
+
+  // Back must not throw a drawing away
+  useBackClose(async () => { if (!saving && await handleSave()) onClose(); });
 
   const runSolve = useCallback(async ({ auto = false } = {}) => {
     if (!excalidrawAPI || solvingRef.current) return;

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../api/client.js';
+import { isApp } from '../lib/platform.js';
 
 const AuthContext = createContext(null);
 const LAST_USER = 'ns_last_user';
@@ -13,14 +14,20 @@ export function AuthProvider({ children }) {
     // Drop the pre-cookie token left behind by older versions of the app
     try { localStorage.removeItem('ns_token'); } catch { /* storage unavailable */ }
 
+    // With no known user, the app shows the sign-in screen at once: the server can take 30 s to wake up.
+    // It still asks, because the phone may have closed before saving the name of someone who is signed in.
+    const waiting = !isApp || !!localStorage.getItem(LAST_USER);
+    if (!waiting) setStatus('unauthenticated');
+
     api.post('/auth/session/verify')
       .then(data => {
         if (data.valid) {
           setUsername(data.username); setStatus('authenticated');
           try { localStorage.setItem(LAST_USER, data.username); } catch { /* ignore */ }
-        } else setStatus('unauthenticated');
+        } else if (waiting) setStatus('unauthenticated');
       })
       .catch((err) => {
+        if (!waiting) return; // a late answer must not sign out someone who has just signed in
         // No connection is not the same as signed out: let the last user reach the encrypted offline vault.
         // Every other page still needs the server, and the vault itself asks for the master password.
         const last = (() => { try { return localStorage.getItem(LAST_USER); } catch { return null; } })();

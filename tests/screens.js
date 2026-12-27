@@ -1,22 +1,30 @@
-// Reference pictures of every website screen, for comparing the apps against.
-// Build first (npm run build --prefix client), then: npm run screens
+// Opens every screen and takes a picture of it.
+//   npm run screens              the website, into reference/ (build it first: npm run build --prefix client)
+//   npm run screens -- windows   the Windows app, compared with reference/ (first: npm run build:app --prefix client)
+//   npm run screens -- android   the Android app, pictures only (first: ./build-android.sh)
 import { mkdir } from 'node:fs/promises';
+import { compare } from './compare.js';
+import { openAndroid, openWindows, signIn } from './apps.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { ORIGIN, doc, register, startServer, totp } from './testServer.js';
 
-const OUT = fileURLToPath(new URL('./reference/', import.meta.url));
+const TARGET = process.argv[2] || 'web';
+const REFERENCE = fileURLToPath(new URL('./reference/', import.meta.url));
+const OUT = TARGET === 'web' ? REFERENCE : fileURLToPath(new URL(`./output/${TARGET}/`, import.meta.url));
 const CLIENT = fileURLToPath(new URL('../client/', import.meta.url));
-const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
+const SIZES = TARGET === 'android' ? { device: null } : { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 const PASSWORD = 'violet-Harbor-92-lantern-moss';
 
 const server = await startServer({ port: 5000 }); // vite preview sends /api here
-const web = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', '4173', '--strictPort'], { cwd: CLIENT, stdio: 'ignore' });
-const browser = await chromium.launch();
+const web = TARGET === 'web' && spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', '4173', '--strictPort'], { cwd: CLIENT, stdio: 'ignore' });
+const browser = TARGET === 'web' && await chromium.launch();
+const device = TARGET === 'windows' ? await openWindows(`http://localhost:${server.port}`) : TARGET === 'android' ? await openAndroid(server.port) : null;
+const BASE = device ? device.home : ORIGIN;
 const failures = [];
 try {
-  for (let i = 0; !(await fetch(ORIGIN).then(r => r.ok, () => false)); i++) {
+  for (let i = 0; web && !(await fetch(ORIGIN).then(r => r.ok, () => false)); i++) {
     if (i > 100) throw new Error('The website preview did not start');
     await new Promise(r => setTimeout(r, 200));
   }
@@ -41,11 +49,23 @@ try {
   const withDrawing = (await me.post('/notes', { title: 'Sketch', content: doc({ type: 'drawingBlock', attrs: { drawingId: drawing._id } }) })).data;
 
   const cookies = [...me.jar].map(([name, value]) => ({ name, value, domain: 'localhost', path: '/api', httpOnly: true, sameSite: 'Strict' }));
-  const open = async (size, theme, signedIn) => {
+  // The apps have one window: reuse it, and sign in and out through the screen like a person
+  const openApp = async (size, theme, signedIn) => {
+    const { page: tab } = device;
+    await device.resize?.(SIZES[size]);
+    await tab.goto(`${BASE}/auth`);
+    await tab.evaluate(async ([t, api]) => { localStorage.setItem('theme', t); await fetch(`${api}/api/auth/logout`, { method: 'POST' }).catch(() => {}); }, [theme, TARGET === 'android' ? 'http://localhost:5000' : '']);
+    if (signedIn) await signIn(tab, BASE, server, me);
+    return { ctx: { close: async () => {} }, tab };
+  };
+  const openWeb = async (size, theme, signedIn) => {
     const ctx = await browser.newContext({ viewport: SIZES[size], hasTouch: size === 'phone', isMobile: size === 'phone', reducedMotion: 'reduce', serviceWorkers: 'block' });
     await ctx.addInitScript(t => localStorage.setItem('theme', t), theme);
     if (signedIn) await ctx.addCookies(cookies);
-    const tab = await ctx.newPage();
+    return { ctx, tab: await ctx.newPage() };
+  };
+  const open = async (size, theme, signedIn) => {
+    const { ctx, tab } = await (device ? openApp : openWeb)(size, theme, signedIn);
     tab.setDefaultTimeout(12000);
     await mkdir(`${OUT}${size}-${theme}`, { recursive: true });
     const shot = async (name, go) => {
@@ -53,17 +73,18 @@ try {
         await go();
         await tab.evaluate(() => document.fonts.ready);
         await tab.waitForTimeout(350);
-        await tab.screenshot({ path: `${OUT}${size}-${theme}/${name}.png` });
+        const path = `${OUT}${size}-${theme}/${name}.png`;
+        await (device?.screenshot ? device.screenshot(path) : tab.screenshot({ path }));
       } catch (e) { failures.push(`${size}-${theme}/${name}: ${e.message.split('\n')[0]}`); }
     };
-    const visit = (path, text) => async () => { await tab.goto(ORIGIN + path); await tab.getByText(text).first().waitFor(); };
+    const visit = (path, text) => async () => { await tab.goto(BASE + path); await tab.getByText(text).first().waitFor(); };
     const press = name => tab.getByRole('button', { name }).first().click();
     return { ctx, tab, shot, visit, press };
   };
 
   // ── First run of the vault, so later runs can unlock it ──
   {
-    const { ctx, tab, shot, visit } = await open('desktop', 'dark', true);
+    const { ctx, tab, shot, visit } = await open(TARGET === 'android' ? 'device' : 'desktop', 'dark', true);
     await shot('30-vault-setup-1-password', visit('/vault', 'Create your vault'));
     await tab.fill('#setup-pw', PASSWORD); await tab.fill('#setup-pw2', PASSWORD);
     await shot('31-vault-setup-2-recovery', async () => { await tab.getByRole('button', { name: 'Continue' }).click(); await tab.locator('.v-recovery span').first().waitFor(); });
@@ -71,7 +92,7 @@ try {
     await shot('32-vault-setup-3-fingerprint', async () => { await tab.getByRole('button', { name: 'Create vault' }).click(); await tab.getByText('Unlock with your fingerprint?').waitFor(); });
     await tab.getByRole('button', { name: 'Skip for now' }).click();
     for (const [title, pw] of [['GitHub', 'password1'], ['Home router', 'password1']]) {
-      if (title !== 'GitHub') { await tab.goto(`${ORIGIN}/vault`); await unlock(tab); }
+      if (title !== 'GitHub') { await tab.goto(`${BASE}/vault`); await unlock(tab); }
       await tab.getByRole('button', { name: /^New$|Add the first one/ }).first().click();
       await tab.fill('#ed-title', title); await tab.fill('#ed-user', 'luffy'); await tab.fill('#ed-pw', pw);
       await tab.getByRole('button', { name: 'Save' }).click(); await tab.waitForURL(/\/vault\/item\/|\/vault$/);
@@ -104,19 +125,21 @@ try {
     await shot('14-note', visit(`/simple/${note._id}`, 'Weekend trip'));
     await shot('15-share', async () => { await press('SHARE'); await tab.getByText('SHARE LINK').waitFor(); });
     await shot('16-export', async () => { await visit(`/simple/${note._id}`, 'Weekend trip')(); await press('EXPORT'); await tab.getByText('Markdown text').waitFor(); });
-    await shot('17-note-with-drawing', async () => { await tab.goto(`${ORIGIN}/simple/${withDrawing._id}`); await tab.locator('[data-type="drawingBlock"], .drawing-block, .tiptap').first().waitFor(); });
+    await shot('17-note-with-drawing', async () => { await tab.goto(`${BASE}/simple/${withDrawing._id}`); await tab.locator('[data-type="drawingBlock"], .drawing-block, .tiptap').first().waitFor(); });
     await shot('18-drawing', async () => { await tab.getByText('Drawing (click to edit)').click(); await tab.locator('.excalidraw canvas').first().waitFor(); });
     await shot('20-section-list', visit('/sections', 'Cooking book'));
     await shot('21-new-section', () => press('NEW SECTION'));
-    await shot('22-section', async () => { await tab.goto(`${ORIGIN}/sections/${section._id}`); await tab.getByText(/Select a page|Breakfast/).first().waitFor(); });
+    await shot('22-section', async () => { await tab.goto(`${BASE}/sections/${section._id}`); await tab.getByText(/Select a page|Breakfast/).first().waitFor(); });
     await shot('23-page', visit(`/sections/${section._id}/pages/${p1._id}`, 'Weekend trip'));
-    if (size === 'phone') await shot('27-pages-panel', async () => { await visit(`/sections/${section._id}`, 'Select a page')(); await press(/open pages/i); await tab.getByText('Dinner').first().waitFor(); });
+    if (size !== 'desktop') await shot('27-pages-panel', async () => { await visit(`/sections/${section._id}`, 'Select a page')(); await press(/open pages/i); await tab.getByText('Dinner').first().waitFor(); });
     await shot('24-shared-list', visit('/shared', 'Shared recipe'));
     await shot('25-shared-note', visit(`/shared/note/${theirs._id}`, 'Weekend trip'));
-    await shot('26-no-access', async () => { await tab.goto(`${ORIGIN}/shared/note/${locked._id}`); await tab.getByRole('button', { name: /request/i }).waitFor(); });
+    await shot('26-no-access', async () => { await tab.goto(`${BASE}/shared/note/${locked._id}`); await tab.getByRole('button', { name: /request/i }).waitFor(); });
     await ctx.close();
   }
-  await Promise.all(Object.keys(SIZES).flatMap(s => ['dark', 'light'].map(t => notes(s, t))));
+  const runs = Object.keys(SIZES).flatMap(s => ['dark', 'light'].map(t => () => notes(s, t)));
+  if (device) for (const run of runs) await run();
+  else await Promise.all(runs.map(run => run()));
 
   // One at a time: each unlock uses the same authenticator
   for (const size of Object.keys(SIZES)) for (const theme of ['dark', 'light']) {
@@ -134,7 +157,8 @@ try {
     await ctx.close();
   }
 } finally {
-  await browser.close(); web.kill(); await server.stop();
+  await browser?.close?.(); await device?.close(); web?.kill?.(); await server.stop();
 }
+if (TARGET === 'windows') failures.push(...await compare(REFERENCE, OUT));
 if (failures.length) { console.error(failures.join('\n')); process.exitCode = 1; }
-console.log(`Done, ${failures.length} failed. Pictures are in tests/reference`);
+console.log(`Done, ${failures.length} failed. Pictures are in ${OUT}`);

@@ -1,4 +1,5 @@
 import { encrypt, decrypt } from '../crypto/keys.js';
+import { WEB_ORIGIN } from '../../lib/platform.js';
 import { utf8, toB64, fromB64 } from '../crypto/encoding.js';
 
 // QR unlock crypto. The PC makes a one-time ECDH key pair and puts the public half in the QR (URL fragment,
@@ -33,7 +34,7 @@ export async function newLinkKeyPair() {
   return { privateKey: pair.privateKey, pub };
 }
 
-export const linkUrl = (linkId, pub) => `${window.location.origin}/vault/link#${linkId}.${pub}`;
+export const linkUrl = (linkId, pub) => `${WEB_ORIGIN}/vault/link#${linkId}.${pub}`;
 
 export async function openAnswer(privateKey, linkId, { phonePub, wrapped }) {
   const key = await sessionKey(privateKey, fromB64(phonePub), linkId);

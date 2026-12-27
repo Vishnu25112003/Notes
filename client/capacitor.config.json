@@ -1,5 +1,10 @@
 {
   "appId": "com.notespace.app",
   "appName": "Notespace",
-  "webDir": "dist"
+  "webDir": "dist-app",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
 }

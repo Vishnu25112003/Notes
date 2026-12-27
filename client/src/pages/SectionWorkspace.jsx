@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Outlet } from 'react-router-dom';
 import { getSectionPages, getSections, reorderSectionPages } from '../api/sections.js';
 import PageTreeSidebar from '../components/tree/PageTreeSidebar.jsx';
-import SearchBar from '../components/common/SearchBar.jsx';
+import SearchBar, { SEARCH_KEY } from '../components/common/SearchBar.jsx';
+import { useBackClose } from '../lib/platform.js';
 import Loader from '../components/common/Loader.jsx';
 import ShareModal from '../components/share/ShareModal.jsx';
 import { createPage } from '../api/pages.js';
@@ -59,6 +60,7 @@ export default function SectionWorkspace() {
   const [sharing, setSharing] = useState(false);
   const [pendingRequests, setPendingRequests] = useState(0);
   const navigate = useNavigate();
+  useBackClose(() => setSidebarOpen(false), isMobile && sidebarOpen);
 
   const refreshPending = () => {
     getShareSettings('section', sectionId)
@@ -283,7 +285,7 @@ export default function SectionWorkspace() {
                         <MenuIcon /> OPEN PAGES
                       </button>
                     ) : (
-                      <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--text-label)', letterSpacing: '0.06em' }}>OR PRESS ⌘K TO SEARCH</div>
+                      <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--text-label)', letterSpacing: '0.06em' }}>OR PRESS {SEARCH_KEY} TO SEARCH</div>
                     )}
                   </>
                 )}

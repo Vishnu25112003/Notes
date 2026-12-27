@@ -1,8 +1,9 @@
 import axios from 'axios';
+import { API_ORIGIN } from '../lib/platform.js';
 
 // Separate instance from api/client.js: vault calls need the status code and flags (vaultLocked, conflict, the
 // server's copy on a 409), and must tell "offline" apart from "rejected".
-const http = axios.create({ baseURL: `${import.meta.env.VITE_API_URL || ''}/api/vault`, timeout: 30000 });
+const http = axios.create({ baseURL: `${API_ORIGIN}/api/vault`, timeout: 30000 });
 
 export class VaultApiError extends Error {
   constructor(message, { status = 0, data = {}, offline = false } = {}) {

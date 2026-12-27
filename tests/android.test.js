@@ -1,37 +1,143 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { _android } from 'playwright';
+import { adb, openAndroid, signIn } from './apps.js';
+import { doc, register, startServer } from './testServer.js';
 
-// Needs a running emulator or a phone with USB debugging, `adb start-server`, and a built app:
-//   npm run build --prefix client && (cd client && npx cap sync android && cd android && ./gradlew assembleDebug)
-const APP = 'com.notespace.app';
-const apk = fileURLToPath(new URL('../client/android/app/build/outputs/apk/debug/app-debug.apk', import.meta.url));
-let device, page;
+// Needs a running emulator or a phone with USB debugging, `adb start-server`, and the test app: ./build-android.sh
+const HOME = 'https://localhost';
+let server, user, app, page, device, note, section, sub;
+const sh = cmd => adb('shell', cmd);
+const back = async () => { await sh('input keyevent 4'); await page.waitForTimeout(500); };
+const until = async (check, what) => {
+  for (let i = 0; i < 40; i++) { if (await check()) return; await new Promise(r => setTimeout(r, 250)); }
+  await device.screenshot({ path: 'output/android-failed.png' });
+  assert.fail(what);
+};
+// Average brightness (0-255) of the screen at a height given as a share of it
+async function brightness(share) {
+  const raw = await device.shell('screencap'); // 16-byte header, then RGBA
+  const [w, h] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
+  const row = 16 + Math.floor(h * share) * w * 4;
+  let sum = 0;
+  for (let x = 0; x < w / 5; x++) sum += raw[row + x * 4]; // the left part, clear of the white gesture bar
+  return sum / (w / 5);
+}
+const restart = async () => {
+  await app.close();
+  app = await openAndroid(server.port, { install: false });
+  ({ page, device } = app);
+};
+
 before(async () => {
-  [device] = await _android.devices();
-  assert.ok(device, 'No Android device is connected');
-  await device.installApk(apk);
-  await device.shell(`am force-stop ${APP}`);
-  await device.shell(`am start -W -n ${APP}/.MainActivity`);
-  page = await (await device.webView({ pkg: APP }, { timeout: 60000 })).page();
+  server = await startServer();
+  user = await register(server, 'androidUser');
+  note = (await user.post('/notes', { title: 'Phone note', content: doc(...Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`)) })).data;
+  section = (await user.post('/sections', { title: 'Book' })).data;
+  sub = (await user.post('/pages', { sectionId: section._id, title: 'A page with quite a long name', parentId: null })).data;
+  app = await openAndroid(server.port);
+  ({ page, device } = app);
 });
-after(() => device?.close());
-
-test('opens on the sign-in screen from the bundled files', async () => {
-  await page.getByText('Enter your username to continue').waitFor({ timeout: 30000 });
-  assert.equal(new URL(page.url()).origin, 'https://localhost');
-  // The page can be ready while the screen is still blank, so check a real pixel of the dark background
-  let red = 255;
-  for (let i = 0; i < 40 && red > 40; i++) {
-    const raw = await device.shell('screencap'); // 16-byte header, then RGBA
-    const [w, h] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
-    red = raw[16 + (Math.floor(h * 0.2) * w + Math.floor(w / 2)) * 4];
-    if (red > 40) await new Promise(r => setTimeout(r, 500));
+after(async () => {
+  if (app) {
+    await sh('cmd connectivity airplane-mode disable; wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1');
+    await app.close();
   }
-  assert.ok(red <= 40, 'The screen stayed blank');
+  await server?.stop();
+});
+
+test('opens on the sign-in screen from the bundled files, dark from edge to edge', async () => {
+  await page.getByText('Enter your username to continue').waitFor({ timeout: 30000 });
+  assert.equal(new URL(page.url()).origin, HOME);
+  await page.evaluate(() => document.activeElement.blur()); // closes the light keyboard
+  // The page can be ready while the screen is still blank, so check real pixels: status bar, page, bottom bar
+  for (const y of [0.01, 0.2, 0.99]) await until(async () => await brightness(y) < 60, `Not dark at ${y}`);
   await device.screenshot({ path: fileURLToPath(new URL('./output/android-app.png', import.meta.url)) });
 });
 test('encryption and storage are available', async () => {
   assert.ok(await page.evaluate(() => isSecureContext && !!crypto.subtle && !!indexedDB));
+});
+test('signs in with a code, and stays signed in after a restart', async () => {
+  await signIn(page, HOME, server, user);
+  assert.equal(await page.evaluate(() => document.cookie), '');
+  await restart();
+  await page.getByText('Simple Mode').waitFor();
+});
+test('light theme reaches the system bars and is remembered', async () => {
+  await page.getByRole('button', { name: /theme|light|dark/i }).first().click();
+  for (const y of [0.01, 0.99]) await until(async () => await brightness(y) > 200, `Not light at ${y}`);
+  await restart();
+  await page.getByText('Simple Mode').waitFor();
+  for (const y of [0.01, 0.99]) await until(async () => await brightness(y) > 200, `Not light after a restart at ${y}`);
+  await page.getByRole('button', { name: /theme|light|dark/i }).first().click();
+});
+test('Back closes a window first, then goes back, then leaves the app', async () => {
+  await page.getByText('Simple Mode').click();
+  await page.getByText('Phone note').click();
+  await page.getByRole('button', { name: 'SHARE' }).click();
+  await page.getByText('SHARE LINK').waitFor();
+  await back();
+  assert.equal(await page.getByText('SHARE LINK').count(), 0);
+  assert.equal(new URL(page.url()).pathname, `/simple/${note._id}`);
+  await back();
+  assert.equal(new URL(page.url()).pathname, '/simple');
+  await back();
+  assert.equal(new URL(page.url()).pathname, '/');
+  await back();
+  await until(async () => !(await sh('dumpsys activity activities | grep -m1 topResumedActivity')).includes('notespace'), 'Back did not leave the app');
+  await sh('am start -n com.notespace.app/.MainActivity');
+  await page.getByText('Simple Mode').waitFor();
+});
+test('the keyboard does not cover the line being typed, and rotating keeps the page', async () => {
+  await page.goto(`${HOME}/simple/${note._id}`);
+  await page.getByText('Line 30', { exact: true }).scrollIntoViewIfNeeded();
+  await page.getByText('Line 30', { exact: true }).click();
+  await until(async () => (await sh('dumpsys input_method | grep -m1 mInputShown')).includes('true'), 'The keyboard did not open');
+  await page.waitForTimeout(700);
+  const visible = () => page.evaluate(() => { const r = getSelection().anchorNode.parentElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  await until(visible, 'The keyboard covers the line');
+  await sh('input text Typed');
+  await page.getByText(/Typed/).waitFor();
+  await sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
+  await until(() => page.evaluate(() => innerWidth > innerHeight || innerWidth > 600), 'The screen did not rotate');
+  assert.ok(await page.getByText(/Typed/).count(), 'Rotating lost the page');
+  await sh('settings put system user_rotation 0');
+  await page.waitForTimeout(800);
+});
+test('nothing is cut off on a small phone, a large phone and a tablet', async () => {
+  const bad = [];
+  for (const [name, size, density] of [['small phone', '720x1280', 360], ['large phone', '1440x3120', 560], ['tablet', '1600x2560', 320]]) {
+    await sh(`wm size ${size}; wm density ${density}`);
+    await page.waitForTimeout(1500);
+    for (const path of ['/', '/simple', `/simple/${note._id}`, '/sections', `/sections/${section._id}`, `/sections/${section._id}/pages/${sub._id}`, '/shared', '/vault']) {
+      await page.goto(HOME + path);
+      await page.waitForTimeout(600);
+      const found = await page.evaluate(() => {
+        const out = [];
+        if (document.documentElement.scrollWidth > innerWidth + 1) out.push(`page is ${document.documentElement.scrollWidth} wide`);
+        for (const el of document.querySelectorAll('button, a, input')) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || r.right <= innerWidth + 1 && r.left >= -1) continue;
+          let p = el.parentElement;
+          while (p && !/auto|scroll/.test(getComputedStyle(p).overflowX)) p = p.parentElement;
+          if (!p || p === document.body || p === document.documentElement) out.push(`"${(el.innerText || el.ariaLabel || el.placeholder || '').slice(0, 30)}" ends at ${Math.round(r.right)}`);
+        }
+        return out.length ? { width: innerWidth, out } : null;
+      });
+      if (found) bad.push(`${name} (${found.width}) ${path.replace(/[a-f0-9]{24}/g, 'id')}: ${found.out.join('; ')}`);
+    }
+    await device.screenshot({ path: fileURLToPath(new URL(`./output/android-${name.replace(' ', '-')}.png`, import.meta.url)) });
+  }
+  await sh('wm size reset; wm density reset');
+  assert.deepEqual(bad, []);
+});
+test('opens with the right fonts in airplane mode', async () => {
+  await sh('cmd connectivity airplane-mode enable');
+  await restart();
+  await page.getByText(/Notespace/).first().waitFor();
+  assert.ok(await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some(x => x.family.includes('Space Grotesk') && x.status === 'loaded');
+  }));
+  await sh('cmd connectivity airplane-mode disable');
 });

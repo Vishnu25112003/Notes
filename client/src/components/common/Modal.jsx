@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
+import { useBackClose } from '../../lib/platform.js';
 
 export default function Modal({ title, icon, children, onClose }) {
+  useBackClose(onClose);
   useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', handler);

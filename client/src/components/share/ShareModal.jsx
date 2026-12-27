@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { WEB_ORIGIN } from '../../lib/platform.js';
 import Modal from '../common/Modal.jsx';
 import Loader from '../common/Loader.jsx';
 import {
@@ -59,7 +60,7 @@ export default function ShareModal({ type, id, onClose, noun = 'note' }) {
     getShareSettings(type, id).then(setSettings).catch(() => setSettings(null));
   }, [type, id]);
 
-  const shareLink = `${window.location.origin}/shared/${type}/${id}`;
+  const shareLink = `${WEB_ORIGIN}/shared/${type}/${id}`;
 
   const mutate = async (fn) => {
     setBusy(true);

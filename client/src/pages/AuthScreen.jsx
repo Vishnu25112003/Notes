@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
   checkUsername,
@@ -197,49 +197,33 @@ async function checkWebAuthnSupport() {
   }
 }
 
+// One real field lies invisibly over the six boxes: phone keyboards, paste and autofill all work with it
 function OtpInputs({ value, onChange, disabled }) {
-  const refs = [useRef(), useRef(), useRef(), useRef(), useRef(), useRef()];
-  const digits = value.split('');
-
-  function handleKey(i, e) {
-    if (e.key === 'Backspace') {
-      const next = digits.slice();
-      if (next[i]) { next[i] = ''; onChange(next.join('')); }
-      else if (i > 0) { next[i - 1] = ''; onChange(next.join('')); refs[i - 1].current?.focus(); }
-      return;
-    }
-    if (!/^\d$/.test(e.key)) return;
-    const next = digits.slice();
-    next[i] = e.key;
-    onChange(next.join(''));
-    if (i < 5) refs[i + 1].current?.focus();
-  }
-
-  function handlePaste(e) {
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (pasted) { onChange(pasted.padEnd(6, '').slice(0, 6)); refs[Math.min(pasted.length, 5)].current?.focus(); }
-    e.preventDefault();
-  }
-
+  const [focused, setFocused] = useState(false);
   return (
-    <div style={styles.otpRow}>
+    <div style={{ ...styles.otpRow, position: 'relative' }}>
       {[0, 1, 2, 3, 4, 5].map(i => (
-        <input
+        <div
           key={i}
-          ref={refs[i]}
-          value={digits[i] || ''}
-          onChange={() => {}}
-          onKeyDown={e => handleKey(i, e)}
-          onPaste={handlePaste}
-          maxLength={1}
-          inputMode="numeric"
-          disabled={disabled}
+          aria-hidden="true"
           style={{
             ...styles.otpInput,
-            borderColor: digits[i] ? 'var(--accent)' : 'var(--border)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            borderColor: value[i] || (focused && i === value.length) ? 'var(--accent)' : 'var(--border)',
           }}
-        />
+        >{value[i]}</div>
       ))}
+      <input
+        aria-label="6-digit code"
+        value={value}
+        onChange={e => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        disabled={disabled}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, fontSize: 16, cursor: 'text' }}
+      />
     </div>
   );
 }

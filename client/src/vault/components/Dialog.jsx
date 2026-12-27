@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useBackClose } from '../../lib/platform.js';
 import Icon from './Icon.jsx';
 
 // Accessible modal: labelled, Escape closes, focus moves in and returns to the opener, Tab stays inside.
@@ -6,6 +7,7 @@ export default function Dialog({ title, children, onClose, wide = false, footer,
   const ref = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useBackClose(onClose);
   useEffect(() => {
     const opener = document.activeElement;
     const el = ref.current;

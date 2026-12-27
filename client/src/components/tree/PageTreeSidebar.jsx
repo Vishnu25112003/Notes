@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createPage, deletePage, updatePage } from '../../api/pages.js';
+import { useBackClose } from '../../lib/platform.js';
 import ConfirmDialog from '../common/ConfirmDialog.jsx';
 import ActionMenu, { DotsIcon, PlusIcon, PencilIcon, ArrowUp, ArrowDown, TrashIcon } from '../common/ActionMenu.jsx';
 
@@ -27,6 +28,7 @@ const byOrder = (a, b) => a.order - b.order;
 const sameParent = (a, b) => String(a.parentId || '') === String(b.parentId || '');
 
 function NewPageModal({ onConfirm, onClose, context = '' }) {
+  useBackClose(onClose);
   const [title, setTitle] = useState('');
   return (
     <div

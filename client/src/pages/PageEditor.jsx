@@ -100,11 +100,13 @@ export default function PageEditor() {
         @media (max-width: 767px) {
           .page-editor-content { padding: 20px 16px 0; }
           .page-editor-title { font-size: 24px; }
+          .page-editor-header { flex-wrap: wrap; }
+          .page-editor-header > :first-child { flex-basis: 100% !important; }
         }
       `}</style>
 
       {/* Page header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '13px 16px', borderBottom: '1px solid var(--border-faint)', flexShrink: 0, gap: 8 }}>
+      <div className="page-editor-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '13px 16px', borderBottom: '1px solid var(--border-faint)', flexShrink: 0, gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
           {(isMobile || !sidebarOpen) && (
             <button

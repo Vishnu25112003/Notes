@@ -2,7 +2,7 @@
 
 Turn the Notespace website into an Android app and a Windows app with the **same design and every feature**, working online and offline.
 
-**Status:** Phase 1 done. Phase 2 is next.
+**Status:** Phases 1 and 2 done. Phase 3 is next.
 **Branch:** `app-version`. The live website and server stay untouched until you approve a deploy.
 
 ## Rules
@@ -21,7 +21,7 @@ Marks: `[ ]` to do · `[x]` done and checked · `[!]` blocked (reason written be
 |---|---|---|
 | 0 | Study the website and plan | **Done** |
 | 1 | Tools and test setup | **Done** |
-| 2 | Same-design app on Android and Windows | To do |
+| 2 | Same-design app on Android and Windows | **Done** |
 | 3 | Sign-in, fingerprint and PIN | To do |
 | 4 | Simple notes and Section books (online) | To do |
 | 5 | Images, drawing, AI, search, export (online) | To do |
@@ -94,20 +94,20 @@ You type -> saved on this device at once -> waiting list -> internet? -> server 
 
 ## Phase 2: Same-design app
 
-- [ ] Run all existing screens inside both apps
-- [ ] Bundle the Space Grotesk, JetBrains Mono and Excalidraw fonts (now loaded from the internet)
-- [ ] App icon, name, splash screen and window size
-- [ ] Android: no white screen at launch, and dark bars at the top and bottom in dark mode
-- [ ] Android: safe areas, keyboard not covering the editor, Back button, screen rotation
-- [ ] Windows: installer, window controls, remembers size, Ctrl+K search
-- [ ] Dark/light switch remembered
-- [ ] Phone: the page path at the top of a section page is squashed (already so on the website)
-- [ ] Security: only our own pages load inside the app; outside links open in the browser
+- [x] Run all existing screens inside both apps
+- [x] Bundle the Space Grotesk, JetBrains Mono and Excalidraw fonts (now loaded from the internet)
+- [x] App icon, name, splash screen and window size
+- [x] Android: no white screen at launch, and dark bars at the top and bottom in dark mode
+- [x] Android: safe areas, keyboard not covering the editor, Back button, screen rotation
+- [x] Windows: installer, window controls, remembers size, Ctrl+K search
+- [x] Dark/light switch remembered
+- [x] Phone: the page path at the top of a section page is squashed (already so on the website)
+- [x] Security: only our own pages load inside the app; outside links open in the browser
 
 **Test gate 2**
-- [ ] Every screen matches its reference screenshot on Android and Windows, dark and light
-- [ ] The app opens with correct fonts in airplane mode
-- [ ] No sideways scrolling or cut-off buttons on a small phone, large phone, tablet and PC
+- [x] Every screen matches its reference screenshot, dark and light: Windows compared by computer (121 pictures, at most 0.33% different); Android opened all 66 and checked by eye, since its screen has a different size
+- [x] The app opens with correct fonts in airplane mode
+- [x] No sideways scrolling or cut-off buttons on a small phone, large phone, tablet and PC
 
 ## Phase 3: Sign-in, fingerprint and PIN
 
@@ -117,7 +117,8 @@ You type -> saved on this device at once -> waiting list -> internet? -> server 
 - [ ] On a phone, the authenticator QR can't be scanned from its own screen: add "open in authenticator" and "copy secret"
 - [ ] Android sign-in: fingerprint. The first time on each device needs one authenticator code
 - [ ] Windows sign-in: authenticator code
-- [ ] Check the 6-digit code boxes with the Android keyboard (they listen for physical key presses, so they may not work with it)
+- [x] The 6-digit code boxes work with a phone keyboard, paste and autofill (done early, in Phase 2)
+- [ ] Server: also accept the code that has just expired. Today a code sent one second late is refused
 - [ ] App lock on Android: fingerprint or the phone's own PIN
 - [ ] App lock on Windows: 6-digit PIN with a growing delay after wrong tries
 - [ ] Forgot PIN: sign in again with the authenticator code
@@ -292,17 +293,29 @@ A conflict happens when the same note changed in two places before syncing.
 | Two people saving the same note: the last one silently wins | Phase 8 |
 | Slow first load; the free server sleeps when idle | Phase 7 for notes, Phase 11 for the server |
 | Vault fingerprint is unreliable | Phase 9 |
-| The code boxes may not work with Android keyboards | Phase 3 |
+| The code boxes may not work with Android keyboards | Fixed in Phase 2 |
+| An authenticator code sent just as it expires is refused | Phase 3 |
 | No way to delete an account | Phase 11 |
 
 ## How to run the tests
 
 ```
-npm run build --prefix client        build the website first
+npm run build --prefix client        build the website
+npm run build:app --prefix client    build the app pages (Windows)
+sh tests/build-android.sh            build the Android test app, which talks to the test server only
 cd tests
-npm test                             server, Windows app and Android app (needs an emulator or phone)
-npm run screens                      open every screen and retake the reference pictures
+npm test                             server, Windows app and Android app (needs the emulator; never uses a plugged-in phone)
+npm run screens                      open every website screen and retake the reference pictures
+npm run screens -- windows           the same in the Windows app, compared with the reference pictures
+npm run screens -- android           the same in the Android app
 npm run server                       test server for trying things by hand
+```
+
+To make the apps for real use (they talk to the live website):
+
+```
+cd desktop && npm run installer                                    desktop/dist/Notespace-Setup-<version>.exe
+cd client && npm run build:app && npx cap sync android && cd android && ./gradlew assembleDebug
 ```
 
 ## Later ideas

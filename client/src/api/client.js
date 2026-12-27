@@ -1,8 +1,9 @@
 import axios from 'axios';
+import { API_ORIGIN } from '../lib/platform.js';
 
 // Same-origin in every environment: Vite proxies /api in dev, Vercel rewrites /api to Render in production.
 // The session lives in an httpOnly cookie, so no token is ever readable from JavaScript.
-const api = axios.create({ baseURL: `${import.meta.env.VITE_API_URL || ''}/api` });
+const api = axios.create({ baseURL: `${API_ORIGIN}/api` });
 
 api.interceptors.response.use(
   r => r.data,
