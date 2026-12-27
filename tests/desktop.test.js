@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openWindows, signIn } from './apps.js';
+import { openWindows, registerSignOutSignIn, signIn } from './apps.js';
 import { register, startServer } from './testServer.js';
 
 // Needs the built app pages first: npm run build:app --prefix client
@@ -39,6 +39,7 @@ test('the website fonts come with the app', async () => {
   }));
   assert.deepEqual(outside, []);
 });
+test('signs up, refuses wrong and used codes, signs out and in again', () => registerSignOutSignIn(page, app.home, server, 'newDesktop'));
 test('signs in with a code; the page never sees the cookie; the sign-in survives a restart', async () => {
   await signIn(page, app.home, server, user);
   await page.goto('app://notespace/simple');
@@ -81,6 +82,51 @@ test('a deep page reloads, and encryption and storage are available', async () =
   await page.reload();
   await page.locator('.tiptap').waitFor();
   assert.ok(await page.evaluate(() => isSecureContext && !!crypto.subtle && !!indexedDB));
+});
+test('the PC is listed, and another device can be signed out', async () => {
+  await page.goto('app://notespace/');
+  await page.getByRole('button', { name: 'Lock & devices' }).click();
+  await page.getByText(/^Windows app on /).waitFor();
+  await page.getByText('This device').waitFor();
+  await page.getByRole('button', { name: 'Remove Browser' }).click();
+  await page.getByRole('button', { name: 'Yes, remove Browser' }).click();
+  await page.getByText('Browser', { exact: true }).waitFor({ state: 'detached' });
+  assert.equal((await user.get('/notes')).status, 401);
+});
+test('a PIN is set, asked for after a restart, and hides everything until then', async () => {
+  const type = async (label, pin) => { await page.getByLabel(label, { exact: true }).fill(pin); };
+  await page.getByRole('button', { name: 'Set a PIN' }).click();
+  await type('New PIN', '246810');
+  await type('New PIN again', '135790');
+  await page.getByText('not the same').waitFor();
+  await type('New PIN', '246810');
+  await type('New PIN again', '246810');
+  await page.getByRole('button', { name: 'Change PIN' }).waitFor();
+  await reopen();
+  await page.getByText('Notespace is locked').waitFor();
+  await page.screenshot({ path: 'output/windows-lock.png' });
+  assert.equal(await page.getByText('Simple Mode').count(), 0);
+  assert.equal(await page.evaluate(() => fetch('/api/notes').then(r => r.status)), 423);
+  await type('PIN', '111111');
+  await page.getByText('Wrong PIN').waitFor();
+  await type('PIN', '246810');
+  await page.getByText('Simple Mode').waitFor();
+});
+test('locking keeps the open page, and a forgotten PIN signs out', async () => {
+  await page.goto(`app://notespace/simple/${note._id}`);
+  await page.locator('.tiptap').click();
+  await page.keyboard.type('half typed');
+  await page.evaluate(async () => { await fetch('/device/lock/now', { method: 'POST', body: '{}' }); dispatchEvent(new Event('app:lock')); });
+  await page.getByText('Notespace is locked').waitFor();
+  assert.equal(await page.getByText('half typed').isVisible(), false);
+  await page.getByLabel('PIN', { exact: true }).fill('246810');
+  await page.getByText('half typed').waitFor();
+  await reopen();
+  await page.getByRole('button', { name: 'Forgot PIN?' }).click();
+  await page.getByRole('button', { name: 'Sign out on this PC' }).click();
+  await page.getByText('Enter your username').waitFor();
+  assert.equal(await page.evaluate(() => fetch('/api/notes').then(r => r.status)), 401);
+  await signIn(page, app.home, server, user);
 });
 test('files outside the app cannot be read, and the page has no Node access', async () => {
   const body = await page.evaluate(() => fetch('/..%5C..%5Cdesktop%5Cpackage.json').then(r => r.text()));

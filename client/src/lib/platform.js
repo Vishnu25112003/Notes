@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export const isApp = import.meta.env.MODE === 'app';
-const isAndroid = isApp && Capacitor.isNativePlatform();
+export const isAndroid = isApp && Capacitor.isNativePlatform();
 
 // Links other people open must carry the website's address, not the app's internal one
 export const WEB_ORIGIN = isApp ? import.meta.env.VITE_SITE : window.location.origin;

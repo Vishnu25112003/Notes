@@ -15,6 +15,8 @@ import {
   sessionLogout,
   addDeviceOptions,
   addDeviceVerify,
+  listDevices,
+  removeDevice,
 } from '../controllers/authController.js';
 
 const router = Router();
@@ -41,5 +43,8 @@ router.post('/logout',         sessionLogout);
 // Add device (authenticated user adds new biometric device)
 router.post('/device/add-options', requireAuth, addDeviceOptions);
 router.post('/device/add-verify',  requireAuth, addDeviceVerify);
+
+router.get('/devices',              requireAuth, listDevices);
+router.delete('/devices/:type/:id', requireAuth, removeDevice);
 
 export default router;

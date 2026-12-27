@@ -35,6 +35,39 @@ describe('sign-in', () => {
     const days = (user.sessions[0].expiresAt - user.sessions[0].createdAt) / 864e5;
     assert.ok(Math.abs(days - 7) < 0.01, `${days} days`);
   });
+  test('a code that has just expired still works, an older one does not', async () => {
+    const u = client(server.base);
+    await server.allowCodeReuse('annTest');
+    ok(await u.post('/auth/login/totp', { username: 'annTest', code: await totp(ann.secret, 60) }), 401);
+    ok(await u.post('/auth/login/totp', { username: 'annTest', code: await totp(ann.secret, 30) }));
+    ok(await u.post('/auth/login/totp', { username: 'annTest', code: await totp(ann.secret, 30) }), 401);
+  });
+  test('an app stays signed in for 90 days, renewed with use; the website is not renewed', async () => {
+    const users = server.db.collection('users');
+    const daysLeft = async name => ((await users.findOne({ username: name })).sessions[0].expiresAt - Date.now()) / 864e5;
+    const app = await register(server, 'appUser1', { 'X-Notespace-App': 'Android%20Pixel' });
+    assert.ok(Math.abs(await daysLeft('appUser1') - 90) < 0.01);
+    const aged = { 'sessions.0.lastUsedAt': new Date(Date.now() - 2 * 864e5), 'sessions.0.expiresAt': new Date(Date.now() + 3 * 864e5) };
+    await users.updateMany({ username: { $in: ['appUser1', 'bobTest'] } }, { $set: aged });
+    const res = await app.get('/notes');
+    ok(res); ok(await bob.get('/notes'));
+    assert.match(res.headers.getSetCookie()[0], /ns_session=.*Max-Age=7776000/);
+    assert.ok(Math.abs(await daysLeft('appUser1') - 90) < 0.01);
+    assert.ok(Math.abs(await daysLeft('bobTest') - 3) < 0.01);
+  });
+  test('devices are listed, and a removed one is signed out', async () => {
+    const first = await register(server, 'devices1');
+    const second = client(server.base);
+    await server.allowCodeReuse('devices1');
+    ok(await second.post('/auth/login/totp', { username: 'devices1', code: await totp(first.secret) }, { 'X-Notespace-App': 'Windows%20HOME-PC' }));
+    const { sessions } = ok(await first.get('/auth/devices'));
+    assert.deepEqual(sessions.map(s => [s.name, s.app, s.current]), [['Browser', false, true], ['Windows HOME-PC', true, false]]);
+    ok(await eve.delete(`/auth/devices/session/${sessions[1].id}`), 404);
+    ok(await second.get('/notes'));
+    ok(await first.delete(`/auth/devices/session/${sessions[1].id}`));
+    ok(await second.get('/notes'), 401);
+    ok(await first.get('/notes'));
+  });
   test('expired session is refused', async () => {
     const u = await register(server, 'expired1');
     await server.db.collection('users').updateOne({ username: 'expired1' }, { $set: { 'sessions.0.expiresAt': new Date(0) } });

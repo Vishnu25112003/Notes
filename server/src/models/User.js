@@ -6,6 +6,7 @@ const webAuthnCredentialSchema = new mongoose.Schema({
   counter:             { type: Number, required: true, default: 0 },
   transports:          [{ type: String }],
   registeredAt:        { type: Date, default: Date.now },
+  name:                { type: String },
 }, { _id: false });
 
 const sessionSchema = new mongoose.Schema({
@@ -13,6 +14,10 @@ const sessionSchema = new mongoose.Schema({
   tokenHash: { type: String, required: true },
   expiresAt: { type: Date, required: true },
   createdAt: { type: Date, default: Date.now },
+  lastUsedAt: { type: Date },
+  // true for the Android and Windows apps
+  app:       { type: Boolean, default: false },
+  name:      { type: String },
 }, { _id: false });
 
 const userSchema = new mongoose.Schema({

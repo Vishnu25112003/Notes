@@ -19,12 +19,18 @@
     "appId": "com.notespace.app",
     "files": [
       "main.js",
+      "lock.js",
       "icon.png",
       {
         "from": "../client/dist-app",
         "to": "app"
       }
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableCookieEncryption": true
+    },
     "win": {
       "icon": "icon.png",
       "target": "nsis"

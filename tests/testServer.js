@@ -52,7 +52,7 @@ export async function startServer({ port = 0 } = {}) {
   };
 }
 
-export const totp = secret => generate({ secret });
+export const totp = (secret, secondsAgo = 0) => generate({ secret, epoch: Math.floor(Date.now() / 1000) - secondsAgo });
 
 // One signed-in browser: keeps its cookies and returns { status, data }
 export function client(base) {
@@ -82,10 +82,10 @@ export function client(base) {
   };
 }
 
-export async function register(server, username) {
+export async function register(server, username, headers) {
   const c = client(server.base);
   const { data } = await c.post('/auth/register/totp-setup', { username });
-  const res = await c.post('/auth/register/totp-verify', { username, code: await totp(data.secret) });
+  const res = await c.post('/auth/register/totp-verify', { username, code: await totp(data.secret) }, headers);
   if (res.status !== 200) throw new Error(`Could not register ${username}: ${JSON.stringify(res.data)}`);
   return Object.assign(c, { username, secret: data.secret });
 }

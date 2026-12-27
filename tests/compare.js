@@ -1,17 +1,19 @@
 import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
+// The apps differ on purpose in the devices window (lock settings) and have no fingerprint step at sign-up
 // Times, dates and QR codes differ on every run, so small differences are normal
 const LIMIT = 0.02;
-const CHANGES_EVERY_RUN = /04-register-authenticator|31-vault-setup-2|41-vault-qr/;
+const CHANGES_EVERY_RUN = /03-register\.|11-add-device|04-register-authenticator|31-vault-setup-2|41-vault-qr/;
 
 // Lists the pictures in `a` whose counterpart in `b` is missing or visibly different
-export async function compare(a, b, { quiet = false } = {}) {
+export async function compare(a, b, wanted = () => true) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   const bad = [];
   let worst = ['', 0], count = 0;
-  for (const dir of readdirSync(a)) for (const file of readdirSync(`${a}/${dir}`)) {
+  for (const dir of readdirSync(a).filter(wanted)) for (const file of readdirSync(`${a}/${dir}`)) {
+    if (CHANGES_EVERY_RUN.test(file)) continue;
     const [x, y] = [`${a}/${dir}/${file}`, `${b}/${dir}/${file}`];
     if (!existsSync(y)) { bad.push(`${dir}/${file}: no picture`); continue; }
     const share = await page.evaluate(async (pics) => {
@@ -29,12 +31,11 @@ export async function compare(a, b, { quiet = false } = {}) {
       return n / (p.data.length / 4);
     }, [x, y].map(f => `data:image/png;base64,${readFileSync(f, 'base64')}`));
     count++;
-    if (CHANGES_EVERY_RUN.test(file)) continue;
     if (share > worst[1]) worst = [`${dir}/${file}`, share];
     if (share > LIMIT) bad.push(`${dir}/${file}: ${(share * 100).toFixed(1)}% different`);
   }
   await browser.close();
-  if (!quiet) console.log(`Compared ${count} pictures. Biggest difference: ${worst[0]} ${(worst[1] * 100).toFixed(2)}%`);
+  console.log(`Compared ${count} pictures. Biggest difference: ${worst[0]} ${(worst[1] * 100).toFixed(2)}%`);
   return bad;
 }
 

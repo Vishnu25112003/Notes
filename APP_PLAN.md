@@ -2,7 +2,7 @@
 
 Turn the Notespace website into an Android app and a Windows app with the **same design and every feature**, working online and offline.
 
-**Status:** Phases 1 and 2 done. Phase 3 is next.
+**Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for a real-phone fingerprint test and your OK to deploy the server change.
 **Branch:** `app-version`. The live website and server stay untouched until you approve a deploy.
 
 ## Rules
@@ -22,7 +22,7 @@ Marks: `[ ]` to do · `[x]` done and checked · `[!]` blocked (reason written be
 | 0 | Study the website and plan | **Done** |
 | 1 | Tools and test setup | **Done** |
 | 2 | Same-design app on Android and Windows | **Done** |
-| 3 | Sign-in, fingerprint and PIN | To do |
+| 3 | Sign-in, fingerprint and PIN | Built, 2 checks left |
 | 4 | Simple notes and Section books (online) | To do |
 | 5 | Images, drawing, AI, search, export (online) | To do |
 | 6 | Sharing | To do |
@@ -111,26 +111,27 @@ You type -> saved on this device at once -> waiting list -> internet? -> server 
 
 ## Phase 3: Sign-in, fingerprint and PIN
 
-- [ ] Server: accept the apps, using a sign-in token kept in the device's secure storage
-- [ ] Server: 90-day app sessions renewed with use; the website stays at 7 days
-- [ ] Register: username, optional fingerprint, authenticator QR setup
-- [ ] On a phone, the authenticator QR can't be scanned from its own screen: add "open in authenticator" and "copy secret"
-- [ ] Android sign-in: fingerprint. The first time on each device needs one authenticator code
-- [ ] Windows sign-in: authenticator code
+- [x] Server: accept the apps. The sign-in token stays out of the page: encrypted by Windows on a PC, in the app's private storage on Android
+- [x] Server: 90-day app sessions renewed with use; the website stays at 7 days
+- [x] Register: username, then authenticator QR setup. The apps have no fingerprint step here, because the app lock does that job
+- [x] On a phone, the authenticator QR can't be scanned from its own screen: added "Open in authenticator app" and "Copy secret"
+- [x] Android: one authenticator code the first time on each phone, then the fingerprint opens the app. After signing out, a code is needed again
+- [x] Windows sign-in: authenticator code
 - [x] The 6-digit code boxes work with a phone keyboard, paste and autofill (done early, in Phase 2)
-- [ ] Server: also accept the code that has just expired. Today a code sent one second late is refused
-- [ ] App lock on Android: fingerprint or the phone's own PIN
-- [ ] App lock on Windows: 6-digit PIN with a growing delay after wrong tries
-- [ ] Forgot PIN: sign in again with the authenticator code
-- [ ] Lock timing setting: at once, 1, 5 or 15 minutes
-- [ ] Add Device, list and remove devices, sign out
+- [x] Server: also accept the code that has just expired. On the live server a code sent one second late is still refused
+- [x] App lock on Android: fingerprint or the phone's own PIN (on by default)
+- [x] App lock on Windows: 6-digit PIN with a growing delay after wrong tries (offered once after signing in)
+- [x] Forgot PIN: sign in again with the authenticator code
+- [x] Lock timing setting: at once, 1, 5 or 15 minutes
+- [x] List and remove devices (also on the website), sign out
 
 **Test gate 3**
-- [ ] Register, sign in, sign out and sign in again on both apps
-- [ ] Wrong code, reused code, wrong PIN and cancelled fingerprint are all handled clearly
-- [ ] The app stays signed in after a restart, and locks at the chosen time
-- [ ] A removed device can't get in
-- [ ] Website sign-in still works
+- [x] Register, sign in, sign out and sign in again on both apps
+- [x] Wrong code, reused code, wrong PIN and a cancelled lock prompt are all handled clearly
+- [x] The app stays signed in after a restart, and locks at the chosen time (the timing is tested on Windows; on Android only the lock at start is)
+- [x] A removed device can't get in
+- [x] Website sign-in still works
+- [ ] A real fingerprint on a real phone (the emulator test used the phone PIN)
 - [ ] **Your OK, then deploy the server change**
 
 ## Phase 4: Simple notes and Section books (online)
@@ -307,6 +308,7 @@ cd tests
 npm test                             server, Windows app and Android app (needs the emulator; never uses a plugged-in phone)
 npm run screens                      open every website screen and retake the reference pictures
 npm run screens -- windows           the same in the Windows app, compared with the reference pictures
+npm run screens -- windows phone     only one size, so two runs can go side by side
 npm run screens -- android           the same in the Android app
 npm run server                       test server for trying things by hand
 ```

@@ -1,9 +1,15 @@
 import axios from 'axios';
-import { API_ORIGIN } from '../lib/platform.js';
+import { API_ORIGIN, isAndroid } from '../lib/platform.js';
 
 // Same-origin in every environment: Vite proxies /api in dev, Vercel rewrites /api to Render in production.
 // The session lives in an httpOnly cookie, so no token is ever readable from JavaScript.
 const api = axios.create({ baseURL: `${API_ORIGIN}/api` });
+
+// Names this phone in the device list and asks for the longer app sign-in. On Windows, desktop/main.js does it.
+if (isAndroid) {
+  const model = navigator.userAgent.match(/Android [^;]*; ([^;)]+?)(?: Build|\)|;)/)?.[1];
+  api.defaults.headers.common['X-Notespace-App'] = encodeURIComponent(`Android app${model ? ` on ${model}` : ''}`);
+}
 
 api.interceptors.response.use(
   r => r.data,

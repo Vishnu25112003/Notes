@@ -1,9 +1,10 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../api/client.js';
-import { isApp } from '../lib/platform.js';
+import { isAndroid, isApp } from '../lib/platform.js';
+import { forgetLock } from '../lib/lock.js';
 
 const AuthContext = createContext(null);
-const LAST_USER = 'ns_last_user';
+export const LAST_USER = 'ns_last_user';
 
 export function AuthProvider({ children }) {
   const [status, setStatus] = useState('loading'); // 'loading' | 'unauthenticated' | 'authenticated'
@@ -53,6 +54,8 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     await api.post('/auth/logout').catch(() => {});
+    // The PIN belongs to the person who set it
+    if (isApp && !isAndroid) { await forgetLock().catch(() => {}); localStorage.removeItem('ns_pin_offered'); }
     try { localStorage.removeItem(LAST_USER); } catch { /* ignore */ }
     // Signing out removes this device's encrypted vault copy too, for shared computers
     if (username) import('../vault/lib/offlineStore.js').then(m => m.offlineStore.clear(username)).catch(() => {});

@@ -10,7 +10,7 @@ import qrcode from 'qrcode';
 import User from '../models/User.js';
 import { setChallenge, getChallenge, deleteChallenge } from '../lib/challengeStore.js';
 import { seal, open, isSealed } from '../lib/secretBox.js';
-import { addSessionToUser, setSessionCookie, clearSessionCookie, getRequestToken, hashToken } from '../lib/session.js';
+import { addSessionToUser, clearSessionCookie, getRequestToken, hashToken } from '../lib/session.js';
 import { findSessionUser } from '../middleware/requireAuth.js';
 
 export const RP_NAME   = 'Notespace';
@@ -26,12 +26,14 @@ const PENDING_TTL = 30 * 60 * 1000;
 const authFailures = new Map();
 
 // Starts a session: stores its hash on the user, saves, and sets the httpOnly cookie
-async function signIn(res, user) {
-  const token = addSessionToUser(user);
+async function signIn(req, res, user) {
+  addSessionToUser(req, res, user);
   await user.save();
-  setSessionCookie(res, token);
   res.json({ username: user.username });
 }
+
+// A code typed in its last second arrives when the next one is showing, so the previous code still counts
+const CODE_GRACE = { epochTolerance: [30, 0] };
 
 // Verifies a TOTP code against the user's sealed secret, rejecting replays of an already-used time step.
 // Seals a legacy plaintext secret in place. Returns true on success; the caller saves the user.
@@ -40,6 +42,7 @@ export async function verifyUserTotp(user, code) {
   const result = await verifyTotp({
     token: code,
     secret,
+    ...CODE_GRACE,
     ...(user.totpLastStep != null && { afterTimeStep: user.totpLastStep }),
   });
   if (!result.valid) return false;
@@ -154,7 +157,7 @@ export async function totpVerifySetup(req, res) {
     return res.status(400).json({ error: 'Registration session expired, please start over' });
   }
 
-  const result = await verifyTotp({ token: code, secret: pending.totpSecret });
+  const result = await verifyTotp({ token: code, secret: pending.totpSecret, ...CODE_GRACE });
   if (!result.valid) return res.status(401).json({ error: 'Invalid TOTP code' });
 
   const user = new User({
@@ -166,7 +169,7 @@ export async function totpVerifySetup(req, res) {
   });
 
   pendingRegistrations.delete(username);
-  await signIn(res, user);
+  await signIn(req, res, user);
 }
 
 // ── Login ─────────────────────────────────────────────────────────────────────
@@ -250,7 +253,7 @@ export async function webAuthnAuthVerify(req, res) {
   if (!verification.verified) return res.status(400).json({ error: 'Verification failed' });
 
   storedCred.counter = verification.authenticationInfo.newCounter;
-  await signIn(res, user);
+  await signIn(req, res, user);
 }
 
 export async function loginTotp(req, res) {
@@ -263,13 +266,13 @@ export async function loginTotp(req, res) {
   if (!(await verifyUserTotp(user, String(code)))) {
     return res.status(401).json({ error: 'Invalid TOTP code' });
   }
-  await signIn(res, user);
+  await signIn(req, res, user);
 }
 
 // ── Session ───────────────────────────────────────────────────────────────────
 
 export async function sessionVerify(req, res) {
-  const user = await findSessionUser(req);
+  const user = await findSessionUser(req, res);
   if (!user) return res.json({ valid: false });
   res.json({ valid: true, username: user.username });
 }
@@ -344,9 +347,39 @@ export async function addDeviceVerify(req, res) {
         counter:             cred.counter,
         transports:          cred.transports || [],
         registeredAt:        new Date(),
+        name:                String(deviceName || '').slice(0, 60),
       },
     },
   });
 
+  res.json({ ok: true });
+}
+
+// ── Devices (authenticated) ───────────────────────────────────────────────────
+
+const sessionId = s => s.tokenHash.slice(0, 16);
+
+export async function listDevices(req, res) {
+  const user = await User.findById(req.user.id);
+  const current = hashToken(getRequestToken(req));
+  const now = new Date();
+  res.json({
+    sessions: user.sessions
+      .filter(s => s.tokenHash && s.expiresAt > now)
+      .map(s => ({ id: sessionId(s), name: s.name || 'Browser', app: s.app, lastUsedAt: s.lastUsedAt || s.createdAt, current: s.tokenHash === current }))
+      .sort((a, b) => b.current - a.current || b.lastUsedAt - a.lastUsedAt),
+    passkeys: user.webAuthnCredentials.map(c => ({ id: c.credentialID, name: c.name || 'Fingerprint', addedAt: c.registeredAt })),
+  });
+}
+
+export async function removeDevice(req, res) {
+  const user = await User.findById(req.user.id);
+  const { type, id } = req.params;
+  const session = type === 'session' && user.sessions.find(s => s.tokenHash && sessionId(s) === id);
+  const passkey = type === 'passkey' && user.webAuthnCredentials.find(c => c.credentialID === id);
+  if (!session && !passkey) return res.status(404).json({ error: 'Device not found' });
+  await User.updateOne({ _id: user._id }, {
+    $pull: session ? { sessions: { tokenHash: session.tokenHash } } : { webAuthnCredentials: { credentialID: id } },
+  });
   res.json({ ok: true });
 }

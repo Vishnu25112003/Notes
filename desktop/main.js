@@ -1,7 +1,9 @@
-import { app, BrowserWindow, nativeTheme, net, protocol, screen, session, shell } from 'electron';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { app, BrowserWindow, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell } from 'electron';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createLock } from './lock.js';
 
 const HOME = 'app://notespace/';
 const PAGES = app.isPackaged ? fileURLToPath(new URL('./app', import.meta.url)) : fileURLToPath(new URL('../client/dist-app', import.meta.url));
@@ -17,6 +19,7 @@ protocol.registerSchemesAsPrivileged([
 async function forwardToServer(request, { pathname, search }) {
   const headers = new Headers(request.headers);
   for (const h of ['origin', 'referer', 'cookie', 'host']) headers.delete(h);
+  headers.set('X-Notespace-App', encodeURIComponent(`Windows app on ${hostname()}`));
   try {
     const res = await session.defaultSession.fetch(SITE + pathname + search, {
       method: request.method, headers, credentials: 'include', cache: 'no-store', redirect: 'error',
@@ -30,9 +33,33 @@ async function forwardToServer(request, { pathname, search }) {
   }
 }
 
+// The PIN is checked here, not in the page. Windows encrypts the file for this Windows user only.
+const pinFile = () => join(app.getPath('userData'), 'lock.bin');
+let lock;
+const openLock = () => createLock({
+  read: () => safeStorage.decryptString(readFileSync(pinFile())),
+  write: text => writeFileSync(pinFile(), safeStorage.encryptString(text)),
+  clear: () => rmSync(pinFile(), { force: true }),
+});
+const announceLock = () => win.webContents.executeJavaScript("dispatchEvent(new Event('app:lock'))").catch(() => {});
+
+async function serveLock(request, action) {
+  if (request.method === 'GET') return Response.json(lock.status());
+  const body = await request.json().catch(() => ({}));
+  if (action === 'unlock' || action === 'configure') return Response.json(lock[action](body));
+  if (action === 'now') { lock.lockNow(); return Response.json(lock.status()); }
+  if (action === 'forgot') {
+    await session.defaultSession.fetch(SITE + '/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+    await session.defaultSession.clearStorageData({ storages: ['cookies'] });
+    return Response.json(lock.forget());
+  }
+  return new Response(null, { status: 404 });
+}
+
 function serve(request) {
   const url = new URL(request.url);
-  if (url.pathname.startsWith('/api/')) return forwardToServer(request, url);
+  if (url.pathname.startsWith('/device/lock/')) return serveLock(request, url.pathname.slice(13));
+  if (url.pathname.startsWith('/api/')) return lock.blocksServer() ? new Response(null, { status: 423 }) : forwardToServer(request, url);
   const file = join(PAGES, decodeURIComponent(url.pathname));
   const isFile = file.startsWith(PAGES + sep) && url.pathname !== '/' && existsSync(file);
   return net.fetch(pathToFileURL(isFile ? file : join(PAGES, 'index.html')).href);
@@ -62,6 +89,14 @@ function createWindow() {
   win.on('close', () => {
     try { writeFileSync(stateFile(), JSON.stringify({ bounds: win.getNormalBounds(), maximized: win.isMaximized(), background: state.background })); } catch { /* not worth blocking the close */ }
   });
+  // Locks after the chosen time in the background, and at once when Windows itself locks
+  let timer;
+  win.on('blur', () => {
+    lock.away();
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (lock.back()) announceLock(); }, lock.status().minutes * 60000 + 50);
+  });
+  win.on('focus', () => { clearTimeout(timer); if (lock.back()) announceLock(); });
   // The page announces its background in <meta name="theme-color">; the title bar follows it
   win.webContents.on('did-change-theme-color', (_e, color) => {
     if (color) { setTheme(color); win.setBackgroundColor(color); }
@@ -84,6 +119,10 @@ else {
     // Nothing in the app needs the camera, location or notifications yet; clipboard is for the Copy buttons
     const allowed = new Set(['clipboard-sanitized-write', 'clipboard-read', 'fullscreen']);
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(allowed.has(permission)));
+    // The usual menu without the developer tools, which could reach behind the lock screen
+    if (app.isPackaged) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] }]));
+    lock = openLock();
+    powerMonitor.on('lock-screen', () => { if (lock.lockNow()) announceLock(); });
     protocol.handle('app', serve);
     createWindow();
   });

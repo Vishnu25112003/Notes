@@ -12,6 +12,7 @@ import PageEditor from './pages/PageEditor.jsx';
 import SharedList from './pages/SharedList.jsx';
 import SharedViewer from './pages/SharedViewer.jsx';
 import Loader from './components/common/Loader.jsx';
+import LockGate from './components/common/LockGate.jsx';
 
 // The vault pulls in Argon2 (WebAssembly) and the strength dictionaries; load them only when it is opened
 const VaultApp = lazy(() => import('./vault/VaultApp.jsx'));
@@ -56,11 +57,13 @@ function AppRoutes() {
 export default function App() {
   return (
     <ThemeProvider>
-      <BrowserRouter>
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
-      </BrowserRouter>
+      <LockGate>
+        <BrowserRouter>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </BrowserRouter>
+      </LockGate>
     </ThemeProvider>
   );
 }

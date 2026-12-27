@@ -28,7 +28,13 @@ export async function openWindows(site = 'http://localhost:1', { profile } = {})
   });
   const browser = await chromium.connectOverCDP(url);
   const [context] = browser.contexts();
-  const page = context.pages()[0] ?? await context.waitForEvent('page');
+  // The first page object can be replaced while the window is still opening
+  let page;
+  for (let i = 0; !page && i < 100; i++) {
+    page = context.pages().find(p => p.url().startsWith('app:'));
+    if (!page) await new Promise(r => setTimeout(r, 100));
+  }
+  await page.waitForLoadState();
   let cdp;
   await page.emulateMedia({ reducedMotion: 'reduce' });
   return {
@@ -76,6 +82,7 @@ export async function openAndroid(serverPort, { install = true } = {}) {
 // Signs in through the screen, like a person
 export async function signIn(page, home, server, user) {
   await page.goto(`${home}/`);
+  await page.evaluate(() => localStorage.setItem('ns_pin_offered', '1')); // the lock tests cover that window
   await page.getByText(/Enter your username|Simple Mode/).first().waitFor();
   if (await page.getByText('Simple Mode').count()) return;
   await page.fill('input', user.username);
@@ -89,6 +96,32 @@ export async function signIn(page, home, server, user) {
   await page.keyboard.insertText(await totp(user.secret)); // arrives as text without key presses, like from a phone keyboard
   await page.getByRole('button', { name: 'Sign In' }).click();
   await page.getByText('Simple Mode').waitFor().catch(async () => { throw new Error(`Sign-in did not finish. The screen says: ${await page.innerText('body')}`); });
+}
+
+// Signs up through the screen, then checks wrong and reused codes on the way back in. Starts and ends signed out.
+export async function registerSignOutSignIn(page, home, server, username) {
+  const send = async (code, button) => { await page.getByLabel('6-digit code').fill(code); await page.getByRole('button', { name: button }).click(); };
+  await page.goto(`${home}/auth`);
+  await page.fill('input', username);
+  await page.getByRole('button', { name: /Continue/ }).click();
+  const secret = (await page.getByText(/^[A-Z2-7]{32}$/).innerText()).trim();
+  const code = await totp(secret);
+  await send(code, /Confirm/);
+  await page.waitForURL(`${home}/`);
+  await page.evaluate(() => localStorage.setItem('ns_pin_offered', '1'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByText('Enter your username').waitFor();
+  await page.fill('input', username);
+  await page.getByRole('button', { name: /Continue/ }).click();
+  await send(code, 'Sign In'); // already used at sign-up
+  await page.getByText('Invalid TOTP code').waitFor();
+  await send(String((Number(code) + 1) % 1e6).padStart(6, '0'), 'Sign In');
+  await page.getByText('Invalid TOTP code').waitFor();
+  await page.getByRole('button', { name: /Different user/ }).click();
+  await signIn(page, home, server, { username, secret });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByText('Enter your username').waitFor();
 }
 
 export function adb(...args) {

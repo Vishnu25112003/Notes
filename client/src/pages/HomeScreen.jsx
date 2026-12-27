@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { addDevice } from '../api/auth.js';
 import { getPendingRequestCount } from '../api/share.js';
-import Modal from '../components/common/Modal.jsx';
+import DevicesModal from '../components/common/DevicesModal.jsx';
 import ThemeToggle from '../components/common/ThemeToggle.jsx';
+import { isApp } from '../lib/platform.js';
+import { lockStatus } from '../lib/lock.js';
 
 const GRID_BG = {
   backgroundColor: 'var(--bg)',
@@ -49,27 +50,21 @@ export default function HomeScreen() {
   const navigate = useNavigate();
   const { username, logout } = useAuth();
   const [showDeviceModal, setShowDeviceModal] = useState(false);
-  const [deviceName, setDeviceName] = useState('');
-  const [deviceStatus, setDeviceStatus] = useState(null);
-  const [deviceError, setDeviceError] = useState(null);
   const [pendingRequests, setPendingRequests] = useState(0);
 
   useEffect(() => {
     getPendingRequestCount().then(r => setPendingRequests(r.count)).catch(() => {});
   }, []);
 
-  async function handleAddDevice(e) {
-    e.preventDefault();
-    setDeviceStatus('loading');
-    setDeviceError(null);
-    try {
-      await addDevice(deviceName.trim() || 'New Device');
-      setDeviceStatus('success');
-    } catch (err) {
-      setDeviceStatus('error');
-      setDeviceError(String(err));
-    }
-  }
+  // On a PC without a PIN, offer one once
+  useEffect(() => {
+    if (!isApp || localStorage.getItem('ns_pin_offered')) return;
+    lockStatus().then(l => {
+      if (l.kind !== 'pin' || l.enabled) return;
+      localStorage.setItem('ns_pin_offered', '1');
+      setShowDeviceModal(true);
+    });
+  }, []);
 
   return (
     <div className="min-h-screen flex flex-col" style={GRID_BG}>
@@ -82,11 +77,11 @@ export default function HomeScreen() {
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
-            onClick={() => { setDeviceStatus(null); setDeviceError(null); setDeviceName(''); setShowDeviceModal(true); }}
+            onClick={() => setShowDeviceModal(true)}
             style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 11px', color: 'var(--text-muted)', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}
-            title="Add this device for biometric login"
+            title={isApp ? 'App lock and signed-in devices' : 'Add this device for biometric login'}
           >
-            + Add Device
+            {isApp ? 'Lock & devices' : '+ Add Device'}
           </button>
           <ThemeToggle />
           <button
@@ -219,45 +214,7 @@ export default function HomeScreen() {
         </div>
       </div>
 
-      {showDeviceModal && (
-        <Modal onClose={() => setShowDeviceModal(false)}>
-          <div style={{ padding: '4px 0' }}>
-            <h3 style={{ color: 'var(--text)', fontFamily: "'Space Grotesk', sans-serif", fontSize: 17, fontWeight: 600, margin: '0 0 6px' }}>
-              Add This Device
-            </h3>
-            <p style={{ color: 'var(--text-label)', fontSize: 13, margin: '0 0 20px', fontFamily: "'Space Grotesk', sans-serif" }}>
-              Register this device's biometric sensor for instant login.
-            </p>
-            {deviceStatus === 'success' ? (
-              <div style={{ color: 'var(--success)', background: 'var(--success-bg)', border: '1px solid var(--success-border)', borderRadius: 8, padding: '12px 14px', fontSize: 14 }}>
-                Device registered successfully! You can now use biometric login on this device.
-              </div>
-            ) : (
-              <form onSubmit={handleAddDevice}>
-                <label style={{ display: 'block', color: 'var(--text-label)', fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
-                  Device Name (optional)
-                </label>
-                <input
-                  value={deviceName}
-                  onChange={e => setDeviceName(e.target.value)}
-                  placeholder="e.g. My MacBook"
-                  style={{ width: '100%', background: 'var(--input-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '11px 13px', color: 'var(--text)', fontSize: 14, outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
-                />
-                {deviceError && (
-                  <div style={{ color: 'var(--error)', fontSize: 13, marginTop: 10 }}>{deviceError}</div>
-                )}
-                <button
-                  type="submit"
-                  disabled={deviceStatus === 'loading'}
-                  style={{ width: '100%', background: 'var(--accent)', border: 'none', borderRadius: 8, padding: 12, color: 'var(--accent-fg)', fontSize: 14, fontWeight: 600, cursor: 'pointer', marginTop: 16, fontFamily: 'inherit' }}
-                >
-                  {deviceStatus === 'loading' ? 'Registering…' : 'Register Biometric'}
-                </button>
-              </form>
-            )}
-          </div>
-        </Modal>
-      )}
+      {showDeviceModal && <DevicesModal onClose={() => setShowDeviceModal(false)} />}
     </div>
   );
 }

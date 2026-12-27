@@ -45,3 +45,9 @@ export async function addDevice(deviceName) {
   const credential = await startRegistration({ optionsJSON: options });
   return api.post('/auth/device/add-verify', { credential, deviceName });
 }
+
+// ── Devices ───────────────────────────────────────────────────────────────────
+
+export const listDevices = () => api.get('/auth/devices');
+
+export const removeDevice = (type, id) => api.delete(`/auth/devices/${type}/${encodeURIComponent(id)}`);

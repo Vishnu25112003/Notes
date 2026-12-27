@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { adb, openAndroid, signIn } from './apps.js';
+import { adb, openAndroid, registerSignOutSignIn, signIn } from './apps.js';
 import { doc, register, startServer } from './testServer.js';
 
 // Needs a running emulator or a phone with USB debugging, `adb start-server`, and the test app: ./build-android.sh
@@ -40,6 +40,7 @@ before(async () => {
 });
 after(async () => {
   if (app) {
+    await sh('locksettings clear --old 1234').catch(() => {});
     await sh('cmd connectivity airplane-mode disable; wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1');
     await app.close();
   }
@@ -57,6 +58,7 @@ test('opens on the sign-in screen from the bundled files, dark from edge to edge
 test('encryption and storage are available', async () => {
   assert.ok(await page.evaluate(() => isSecureContext && !!crypto.subtle && !!indexedDB));
 });
+test('signs up, refuses wrong and used codes, signs out and in again', () => registerSignOutSignIn(page, HOME, server, 'newPhone'));
 test('signs in with a code, and stays signed in after a restart', async () => {
   await signIn(page, HOME, server, user);
   assert.equal(await page.evaluate(() => document.cookie), '');
@@ -140,4 +142,23 @@ test('opens with the right fonts in airplane mode', async () => {
     return [...document.fonts].some(x => x.family.includes('Space Grotesk') && x.status === 'loaded');
   }));
   await sh('cmd connectivity airplane-mode disable');
+});
+test('locks with the phone\'s own PIN after a restart, and cancelling keeps it locked', async () => {
+  await sh('locksettings set-pin 1234');
+  await restart();
+  await page.getByText('Notespace is locked').waitFor();
+  assert.equal(await page.getByText('Simple Mode').count(), 0);
+  const asking = async () => (await sh('dumpsys activity activities | grep topResumedActivity || true')) + (await sh('dumpsys window | grep mCurrentFocus || true'));
+  await until(async () => /Biometric|Credential|ConfirmDeviceCredential/i.test(await asking()), 'The phone did not ask for its PIN');
+  await page.waitForTimeout(800);
+  await device.screenshot({ path: 'output/android-lock.png' });
+  await back();
+  await page.getByText(/Not unlocked|cancel/i).waitFor({ timeout: 5000 }).catch(back); // the first Back may only close the keyboard
+  assert.equal(await page.getByText('Simple Mode').count(), 0);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await until(async () => /Biometric|Credential/i.test(await asking()), 'The phone did not ask again');
+  await page.waitForTimeout(800);
+  await sh('input text 1234');
+  await sh('input keyevent 66');
+  await page.getByText('Simple Mode').waitFor({ timeout: 10000 });
 });

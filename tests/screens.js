@@ -1,6 +1,7 @@
 // Opens every screen and takes a picture of it.
 //   npm run screens              the website, into reference/ (build it first: npm run build --prefix client)
 //   npm run screens -- windows   the Windows app, compared with reference/ (first: npm run build:app --prefix client)
+//   npm run screens -- windows phone    only one size, so phone and desktop can run side by side
 //   npm run screens -- android   the Android app, pictures only (first: ./build-android.sh)
 import { mkdir } from 'node:fs/promises';
 import { compare } from './compare.js';
@@ -15,9 +16,10 @@ const REFERENCE = fileURLToPath(new URL('./reference/', import.meta.url));
 const OUT = TARGET === 'web' ? REFERENCE : fileURLToPath(new URL(`./output/${TARGET}/`, import.meta.url));
 const CLIENT = fileURLToPath(new URL('../client/', import.meta.url));
 const SIZES = TARGET === 'android' ? { device: null } : { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
+if (process.argv[3]) for (const size of Object.keys(SIZES)) if (size !== process.argv[3]) delete SIZES[size];
 const PASSWORD = 'violet-Harbor-92-lantern-moss';
 
-const server = await startServer({ port: 5000 }); // vite preview sends /api here
+const server = await startServer(TARGET === 'web' ? { port: 5000 } : {}); // vite preview sends /api to port 5000
 const web = TARGET === 'web' && spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', '4173', '--strictPort'], { cwd: CLIENT, stdio: 'ignore' });
 const browser = TARGET === 'web' && await chromium.launch();
 const device = TARGET === 'windows' ? await openWindows(`http://localhost:${server.port}`) : TARGET === 'android' ? await openAndroid(server.port) : null;
@@ -75,7 +77,7 @@ try {
         await tab.waitForTimeout(350);
         const path = `${OUT}${size}-${theme}/${name}.png`;
         await (device?.screenshot ? device.screenshot(path) : tab.screenshot({ path }));
-      } catch (e) { failures.push(`${size}-${theme}/${name}: ${e.message.split('\n')[0]}`); }
+      } catch (e) { failures.push(`${size}-${theme}/${name}: ${e.message.split('\n')[0]}`); console.error(failures.at(-1)); }
     };
     const visit = (path, text) => async () => { await tab.goto(BASE + path); await tab.getByText(text).first().waitFor(); };
     const press = name => tab.getByRole('button', { name }).first().click();
@@ -84,7 +86,7 @@ try {
 
   // ── First run of the vault, so later runs can unlock it ──
   {
-    const { ctx, tab, shot, visit } = await open(TARGET === 'android' ? 'device' : 'desktop', 'dark', true);
+    const { ctx, tab, shot, visit } = await open(Object.keys(SIZES).at(-1), 'dark', true);
     await shot('30-vault-setup-1-password', visit('/vault', 'Create your vault'));
     await tab.fill('#setup-pw', PASSWORD); await tab.fill('#setup-pw2', PASSWORD);
     await shot('31-vault-setup-2-recovery', async () => { await tab.getByRole('button', { name: 'Continue' }).click(); await tab.locator('.v-recovery span').first().waitFor(); });
@@ -113,13 +115,15 @@ try {
     const out = await open(size, theme, false);
     await out.shot('01-sign-in', out.visit('/auth', 'Enter your username'));
     await out.shot('02-sign-in-code', async () => { await out.tab.fill('input', 'luffyTest'); await out.press(/Continue/); await out.tab.getByText('Authenticator Code').waitFor(); });
-    await out.shot('03-register', async () => { await out.visit('/auth', 'Enter your username')(); await out.tab.fill('input', 'newPerson'); await out.press(/Continue/); await out.tab.getByText('Welcome, newPerson').waitFor(); });
-    await out.shot('04-register-authenticator', async () => { await out.press(/Continue/); await out.tab.getByAltText('TOTP QR Code').waitFor(); });
+    const newPerson = async () => { await out.visit('/auth', 'Enter your username')(); await out.tab.fill('input', 'newPerson'); await out.press(/Continue/); };
+    // The apps go straight to the authenticator: their own lock replaces the website's fingerprint step
+    if (!device) await out.shot('03-register', async () => { await newPerson(); await out.tab.getByText('Welcome, newPerson').waitFor(); });
+    await out.shot('04-register-authenticator', async () => { await (device ? newPerson() : out.press(/Continue/)); await out.tab.getByAltText('TOTP QR Code').waitFor(); });
     await out.ctx.close();
 
     const { ctx, tab, shot, visit, press } = await open(size, theme, true);
     await shot('10-home', visit('/', 'Simple Mode'));
-    await shot('11-add-device', () => press(/Add Device/));
+    await shot('11-add-device', async () => { await press(/Add Device|Lock & devices/); await tab.getByText('This device').waitFor(); });
     await shot('12-simple-list', visit('/simple', 'Trip plan'));
     await shot('13-note-menu', () => press('Options for Trip plan'));
     await shot('14-note', visit(`/simple/${note._id}`, 'Weekend trip'));
@@ -159,6 +163,6 @@ try {
 } finally {
   await browser?.close?.(); await device?.close(); web?.kill?.(); await server.stop();
 }
-if (TARGET === 'windows') failures.push(...await compare(REFERENCE, OUT));
+if (TARGET === 'windows') failures.push(...await compare(REFERENCE, OUT, dir => SIZES[dir.split('-')[0]]));
 if (failures.length) { console.error(failures.join('\n')); process.exitCode = 1; }
 console.log(`Done, ${failures.length} failed. Pictures are in ${OUT}`);

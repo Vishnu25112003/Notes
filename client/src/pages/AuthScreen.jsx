@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
+import CodeInput from '../components/common/CodeInput.jsx';
+import { isAndroid, isApp } from '../lib/platform.js';
 import {
-  checkUsername,
   registerWebAuthn,
   getTotpSetup,
   verifyTotpSetup,
@@ -142,28 +143,6 @@ const styles = {
     width: '100%',
     boxSizing: 'border-box',
   },
-  otpRow: {
-    display: 'flex',
-    gap: '6px',
-    justifyContent: 'center',
-    margin: '8px 0',
-    width: '100%',
-  },
-  otpInput: {
-    flex: '1 1 0',
-    minWidth: 0,
-    maxWidth: '42px',
-    height: '52px',
-    background: 'var(--input-bg)',
-    border: '1px solid var(--border)',
-    borderRadius: '8px',
-    color: 'var(--text)',
-    fontSize: '20px',
-    fontWeight: 700,
-    textAlign: 'center',
-    outline: 'none',
-    fontFamily: "'JetBrains Mono', monospace",
-  },
   biometricIcon: {
     fontSize: '52px',
     textAlign: 'center',
@@ -188,6 +167,7 @@ function isRpIdError(err) {
 }
 
 async function checkWebAuthnSupport() {
+  if (isApp) return false; // passkeys belong to the website's address; the apps have their own lock
   if (typeof window.PublicKeyCredential === 'undefined') return false;
   if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function') return false;
   try {
@@ -195,37 +175,6 @@ async function checkWebAuthnSupport() {
   } catch {
     return false;
   }
-}
-
-// One real field lies invisibly over the six boxes: phone keyboards, paste and autofill all work with it
-function OtpInputs({ value, onChange, disabled }) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <div style={{ ...styles.otpRow, position: 'relative' }}>
-      {[0, 1, 2, 3, 4, 5].map(i => (
-        <div
-          key={i}
-          aria-hidden="true"
-          style={{
-            ...styles.otpInput,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            borderColor: value[i] || (focused && i === value.length) ? 'var(--accent)' : 'var(--border)',
-          }}
-        >{value[i]}</div>
-      ))}
-      <input
-        aria-label="6-digit code"
-        value={value}
-        onChange={e => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        disabled={disabled}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, fontSize: 16, cursor: 'text' }}
-      />
-    </div>
-  );
 }
 
 export default function AuthScreen() {
@@ -238,6 +187,7 @@ export default function AuthScreen() {
   const [webAuthnSupported, setWebAuthnSupported] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState(null);
   const [totpSecret, setTotpSecret] = useState(null);
+  const [copied, setCopied] = useState(false);
   const [code, setCode] = useState('');
   const [webAuthnFailures, setWebAuthnFailures] = useState(0);
   const [isNewUser, setIsNewUser] = useState(false);
@@ -267,7 +217,8 @@ export default function AuthScreen() {
     } catch (err) {
       if (err === 'User not found' || String(err).includes('not found')) {
         setIsNewUser(true);
-        setView('register-webauthn');
+        if (isApp) await setupTotp();
+        else setView('register-webauthn');
       } else {
         setError(String(err));
       }
@@ -437,16 +388,26 @@ export default function AuthScreen() {
         {view === 'register-totp' && (
           <form onSubmit={handleRegisterTotpVerify}>
             <p style={styles.title}>Set up Authenticator</p>
-            <p style={styles.subtitle}>Scan this QR code in Google Authenticator or Authy</p>
+            <p style={styles.subtitle}>{isAndroid ? 'Add Notespace to Google Authenticator or Authy on this phone, or scan the QR code with another one' : 'Scan this QR code in Google Authenticator or Authy'}</p>
+            {isAndroid && (
+              <a style={{ ...styles.btn, display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', margin: '0 0 16px' }} href={`otpauth://totp/Notespace:${username.trim()}?secret=${totpSecret}&issuer=Notespace`}>
+                Open in authenticator app
+              </a>
+            )}
             {qrDataUrl && (
               <div style={styles.qrWrap}>
                 <img src={qrDataUrl} alt="TOTP QR Code" style={{ width: 180, height: 180, borderRadius: 8 }} />
                 <p style={{ ...styles.label, margin: 0 }}>Can't scan? Enter this secret manually:</p>
                 <div style={styles.secret}>{totpSecret}</div>
+                {isApp && (
+                  <button type="button" style={{ ...styles.btnSecondary, marginTop: 0 }} onClick={() => navigator.clipboard.writeText(totpSecret).then(() => setCopied(true), () => setError('Could not copy. Press and hold the secret to copy it.'))}>
+                    <span aria-live="polite">{copied ? 'Copied' : 'Copy secret'}</span>
+                  </button>
+                )}
               </div>
             )}
             <label style={styles.label}>Enter the 6-digit code to confirm</label>
-            <OtpInputs value={code} onChange={setCode} disabled={loading} />
+            <CodeInput value={code} onChange={setCode} disabled={loading} />
             {error && <div style={styles.error}>{error}</div>}
             <button type="submit" style={styles.btn} disabled={loading || code.length < 6}>
               {loading ? 'Verifying…' : 'Confirm & Start Using Notespace'}
@@ -486,7 +447,7 @@ export default function AuthScreen() {
               Open Google Authenticator and enter the code for <strong style={{ color: 'var(--text)' }}>{username}</strong>
             </p>
             <label style={styles.label}>6-digit code</label>
-            <OtpInputs value={code} onChange={setCode} disabled={loading} />
+            <CodeInput value={code} onChange={setCode} disabled={loading} />
             {error && <div style={styles.error}>{error}</div>}
             <button type="submit" style={styles.btn} disabled={loading || code.length < 6}>
               {loading ? 'Verifying…' : 'Sign In'}
