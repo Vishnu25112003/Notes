@@ -20,8 +20,10 @@ const apk = fileURLToPath(new URL('./output/notespace-test.apk', import.meta.url
 export async function openWindows(site = 'http://localhost:1', { profile } = {}) {
   const ownProfile = !profile;
   profile ??= await mkdtemp(join(tmpdir(), 'ns-desktop-'));
+  const env = { ...process.env, NOTESPACE_SITE: site };
+  delete env.ELECTRON_FORCE_IS_PACKAGED; // some terminals set it, and a packaged app talks to the live website
   // Playwright's own Electron launcher fails with this Electron version, so connect over the debugging port
-  const app = spawn(createRequire(desktop + 'package.json')('electron'), [desktop, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--force-device-scale-factor=1'], { env: { ...process.env, NOTESPACE_SITE: site } });
+  const app = spawn(createRequire(desktop + 'package.json')('electron'), [desktop, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--force-device-scale-factor=1'], { env });
   const url = await new Promise((resolve, reject) => {
     app.stderr.on('data', d => { const m = String(d).match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
     app.on('exit', code => reject(new Error(`The app closed with code ${code}`)));
@@ -50,7 +52,7 @@ export async function openWindows(site = 'http://localhost:1', { profile } = {})
     async close({ keepProfile = !ownProfile } = {}) {
       const gone = app.exitCode === null && new Promise(r => app.once('exit', r));
       // Without /F this presses the window's X, so the app saves its state like it does for a person
-      if (gone) spawn('taskkill', ['/PID', app.pid]);
+      if (gone) process.platform === 'win32' ? spawn('taskkill', ['/PID', app.pid]) : app.kill();
       if (gone && !await Promise.race([gone.then(() => true), new Promise(r => setTimeout(r, 5000))])) { app.kill(); await gone; }
       await browser.close().catch(() => {});
       if (!keepProfile) await rm(profile, { recursive: true, force: true, maxRetries: 5 });

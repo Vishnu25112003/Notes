@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         SplashScreen splash = SplashScreen.installSplashScreen(this);
         registerPlugin(AppTheme.class);
         registerPlugin(AppLock.class);
+        registerPlugin(AppFiles.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 

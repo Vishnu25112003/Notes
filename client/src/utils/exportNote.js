@@ -5,6 +5,7 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import { Color } from '@tiptap/extension-color';
 import TurndownService from 'turndown';
 import { ImageBlock } from '../components/editor/ImageBlock.js';
+import { saveFile } from '../lib/files.js';
 import { DrawingBlock } from '../components/editor/DrawingBlock.js';
 
 const EXTENSIONS = [StarterKit, Underline, TextStyle, Color, ImageBlock, DrawingBlock];
@@ -16,13 +17,7 @@ function safeFilename(title) {
 // TipTap JSON -> clean HTML (drawings replaced by their exported PNG)
 export function noteToHTML(content) {
   if (!content || !content.type) return '';
-  let html;
-  try {
-    html = generateHTML(content, EXTENSIONS);
-  } catch {
-    return '';
-  }
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const doc = new DOMParser().parseFromString(generateHTML(content, EXTENSIONS), 'text/html');
   doc.querySelectorAll('div[data-type="drawingBlock"]').forEach(div => {
     const url = div.getAttribute('exporturl') || div.getAttribute('exportUrl');
     if (url) {
@@ -57,23 +52,12 @@ export function noteToMarkdown(title, content) {
   return `# ${title || 'Untitled'}\n\n${md}\n`;
 }
 
-function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
 export function exportTxt(title, content) {
-  downloadBlob(new Blob([noteToText(title, content)], { type: 'text/plain;charset=utf-8' }), `${safeFilename(title)}.txt`);
+  return saveFile(new Blob([noteToText(title, content)], { type: 'text/plain;charset=utf-8' }), `${safeFilename(title)}.txt`);
 }
 
 export function exportMarkdown(title, content) {
-  downloadBlob(new Blob([noteToMarkdown(title, content)], { type: 'text/markdown;charset=utf-8' }), `${safeFilename(title)}.md`);
+  return saveFile(new Blob([noteToMarkdown(title, content)], { type: 'text/markdown;charset=utf-8' }), `${safeFilename(title)}.md`);
 }
 
 const DOC_STYLES = `
@@ -86,34 +70,52 @@ const DOC_STYLES = `
   code { font-family: 'Courier New', monospace; }
 `;
 
-function buildDocument(title, content) {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title || 'Untitled'}</title><style>${DOC_STYLES}</style></head>
-<body><h1 class="note-title">${title || 'Untitled'}</h1><hr class="title-rule">${noteToHTML(content)}</body></html>`;
+// The PDF is drawn inside the app's page, whose style reset removes heading sizes, list marks and spacing
+const PDF_STYLES = `
+  .note-pdf { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11pt; color: #1a1a2e; line-height: 1.6; }
+  .note-pdf h1 { font-size: 20pt; font-weight: 700; line-height: 1.3; margin: 12pt 0 6pt; }
+  .note-pdf h1.note-title { font-size: 26pt; margin: 0 0 8pt; }
+  .note-pdf h2 { font-size: 16pt; font-weight: 700; line-height: 1.3; margin: 10pt 0 5pt; }
+  .note-pdf h3 { font-size: 13pt; font-weight: 700; line-height: 1.3; margin: 8pt 0 4pt; }
+  .note-pdf p { margin: 0 0 7pt; min-height: 1em; }
+  .note-pdf ul, .note-pdf ol { margin: 0 0 7pt; padding-left: 24pt; }
+  .note-pdf ul { list-style: disc; }
+  .note-pdf ol { list-style: decimal; }
+  .note-pdf li p { margin: 0 0 2pt; }
+  .note-pdf img { display: block; margin: 6pt 0; }
+  body > div > img { display: inline !important; } /* html2canvas measures text with such an image; as a block it shifts all text down */
+`;
+
+function buildDocument(rawTitle, content) {
+  const title = (rawTitle || 'Untitled').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>${DOC_STYLES}</style></head>
+<body><h1 class="note-title">${title}</h1><hr class="title-rule">${noteToHTML(content)}</body></html>`;
 }
 
 // Word opens HTML saved with a .doc extension and preserves formatting/images
 export function exportDoc(title, content) {
   const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">${buildDocument(title, content).replace(/^<!DOCTYPE html><html>/, '')}`;
-  downloadBlob(new Blob(['﻿', html], { type: 'application/msword' }), `${safeFilename(title)}.doc`);
+  return saveFile(new Blob(['﻿', html], { type: 'application/msword' }), `${safeFilename(title)}.doc`);
 }
 
 export async function exportPdf(title, content) {
   const { default: html2pdf } = await import('html2pdf.js');
   const el = document.createElement('div');
-  el.innerHTML = buildDocument(title, content);
+  el.className = 'note-pdf';
+  el.innerHTML = `${buildDocument(title, content)}<style>${PDF_STYLES}</style>`;
   const container = document.createElement('div');
   container.style.cssText = 'position:absolute;left:-9999px;top:0;width:720px;background:#fff;padding:8px;';
   container.appendChild(el);
   document.body.appendChild(container);
   try {
-    await html2pdf().set({
+    const pdf = await html2pdf().set({
       margin: [12, 12, 14, 12],
-      filename: `${safeFilename(title)}.pdf`,
       image: { type: 'jpeg', quality: 0.95 },
       html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
       pagebreak: { mode: ['css', 'legacy'] },
-    }).from(el).save();
+    }).from(el).outputPdf('blob');
+    await saveFile(pdf, `${safeFilename(title)}.pdf`);
   } finally {
     document.body.removeChild(container);
   }

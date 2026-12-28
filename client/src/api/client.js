@@ -21,4 +21,23 @@ api.interceptors.response.use(
   }
 );
 
+export const isOffline = e => !navigator.onLine || e === 'Network Error';
+
+// Reads wait for note saves already on the way, so a list or note opened right after leaving an editor is never old
+const saves = new Set();
+export function save(url, data) {
+  const sent = api.put(url, data);
+  saves.add(sent);
+  const done = () => saves.delete(sent);
+  sent.then(done, done);
+  return sent;
+}
+api.interceptors.request.use(async config => {
+  while (config.method === 'get' && saves.size) {
+    await Promise.allSettled(saves);
+    await new Promise(r => setTimeout(r)); // lets a waiting newer save start first
+  }
+  return config;
+});
+
 export default api;

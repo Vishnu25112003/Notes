@@ -1,9 +1,9 @@
-import api from './client.js';
+import api, { save } from './client.js';
 
 // Receiver
 export const getSharedWithMe = () => api.get('/share/shared-with-me');
 export const resolveShared = (type, id) => api.get(`/share/${type}/${id}`);
-export const saveShared = (type, id, data) => api.put(`/share/${type}/${id}/content`, data);
+export const saveShared = (type, id, data) => save(`/share/${type}/${id}/content`, data);
 export const requestAccess = (type, id) => api.post(`/share/${type}/${id}/request`);
 export const cloneShared = (type, id) => api.post(`/share/${type}/${id}/clone`);
 export const createSharedSectionPage = (id, data) => api.post(`/share/section/${id}/pages`, data);

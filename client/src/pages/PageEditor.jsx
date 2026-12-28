@@ -84,7 +84,8 @@ export default function PageEditor() {
       await updatePage(pageId, { title: titleRef.current, content: contentRef.current });
       onRefresh();
     },
-    [title, contentKey]
+    [title, contentKey],
+    !loading && !!page
   );
 
   if (loading) return <Loader />;

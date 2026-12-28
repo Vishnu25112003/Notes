@@ -4,6 +4,9 @@ import { getDrawing, updateDrawing, exportDrawing } from '../../api/drawings.js'
 import { solveDrawing } from '../../api/solve.js';
 import { useTheme } from '../../context/ThemeContext.jsx';
 import { useBackClose } from '../../lib/platform.js';
+import { blobToBase64 } from '../../lib/files.js';
+import { isOffline } from '../../api/client.js';
+import ConfirmDialog from '../common/ConfirmDialog.jsx';
 import PowerButton from '../ui/power-button.jsx';
 
 // Fonts are copied next to the page at build time (vite.config.js), so drawing works offline
@@ -38,6 +41,8 @@ const wrapText = (str, maxCharsPerLine) => {
   return lines.join('\n');
 };
 
+const versionOf = elements => elements.map(el => `${el.id}:${el.version}`).join('|');
+
 const PencilIcon = () => (
   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
     <path d="M12 20h9"/>
@@ -52,6 +57,10 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [solving, setSolving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine);
+  const savedVersion = useRef(null); // null until the drawing is on screen
   const [autoSolve, setAutoSolve] = useState(true);
   const [toast, setToast] = useState(null);
   const solvingRef = useRef(false);
@@ -74,14 +83,29 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
   useEffect(() => { document.activeElement?.blur(); }, []);
 
   useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
+
+  const load = useCallback(() => {
     if (!drawingId) return;
+    setFailed(false);
+    setLoading(true);
     getDrawing(drawingId)
       .then(d => {
         setInitialData(d.sceneData && Object.keys(d.sceneData).length > 0 ? d.sceneData : null);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      // Never show an empty canvas instead: saving that would wipe the real drawing
+      .catch(() => { setFailed(true); setLoading(false); });
   }, [drawingId]);
+  useEffect(() => { load(); }, [load]);
+
+  const changed = useCallback(() => (
+    !!excalidrawAPI && savedVersion.current !== null && versionOf(excalidrawAPI.getSceneElements()) !== savedVersion.current
+  ), [excalidrawAPI]);
 
   const handleSave = useCallback(async () => {
     if (!excalidrawAPI || !drawingId) return false;
@@ -90,26 +114,28 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
       const elements = excalidrawAPI.getSceneElements();
       const appState = excalidrawAPI.getAppState();
       const files = excalidrawAPI.getFiles();
-      const sceneData = { elements, appState: { viewBackgroundColor: appState.viewBackgroundColor } };
+      const version = versionOf(elements);
+      const used = new Set(elements.map(el => el.fileId));
+      const sceneData = {
+        elements,
+        appState: { viewBackgroundColor: appState.viewBackgroundColor },
+        files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))), // pictures inside the drawing
+      };
       await updateDrawing(drawingId, { sceneData });
 
       const { exportToBlob } = await import('@excalidraw/excalidraw');
       const blob = await exportToBlob({ elements, mimeType: 'image/png', appState, files });
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result.split(',')[1]);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      });
+      const base64 = await blobToBase64(blob);
       const updated = await exportDrawing(drawingId, { pngBase64: base64 });
       window.dispatchEvent(new CustomEvent('drawing-saved', {
         detail: { drawingId, exportUrl: updated.exportUrl },
       }));
+      savedVersion.current = version;
       if (onSaved) onSaved(updated.exportUrl);
       return true;
     } catch (e) {
       console.error('Drawing save error:', e);
-      alert('Could not save the drawing. Please try again.');
+      alert(isOffline(e) ? 'No internet connection. The drawing is not saved yet. Keep it open and try again.' : 'Could not save the drawing. Please try again.');
       return false;
     } finally {
       setSaving(false);
@@ -117,10 +143,30 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
   }, [excalidrawAPI, drawingId, onSaved]);
 
   // Back must not throw a drawing away
-  useBackClose(async () => { if (!saving && await handleSave()) onClose(); });
+  useBackClose(async () => { if (!saving && (!changed() || await handleSave())) onClose(); });
+
+  // The same when the tab or the Windows app is closed (see useAutosave.js)
+  useEffect(() => {
+    const onUnload = e => { if (changed()) e.preventDefault(); };
+    const saveNote = window.saveBeforeClose;
+    window.saveBeforeClose = async () => {
+      if (changed() && !await handleSave()) return false;
+      await new Promise(r => setTimeout(r, 50)); // the note takes in the new preview first
+      return saveNote ? saveNote() : true;
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      if (saveNote) window.saveBeforeClose = saveNote;
+    };
+  }, [changed, handleSave]);
 
   const runSolve = useCallback(async ({ auto = false } = {}) => {
     if (!excalidrawAPI || solvingRef.current) return;
+    if (!navigator.onLine) {
+      if (!auto) showToast('AI solve needs internet');
+      return;
+    }
     const elements = excalidrawAPI.getSceneElements();
 
     // Only send the user's strokes to the solver — previous AI answers would
@@ -133,7 +179,7 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
 
     // In auto mode, never re-solve content that hasn't changed since the last
     // attempt (element versions bump on every edit)
-    const sig = userElements.map(el => `${el.id}:${el.version}`).join('|');
+    const sig = versionOf(userElements);
     if (auto && sig === lastAutoSigRef.current) return;
     lastAutoSigRef.current = sig;
 
@@ -146,12 +192,7 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
       // Export the question strokes to a PNG (base64, no data: prefix)
       const { exportToBlob, convertToExcalidrawElements } = await import('@excalidraw/excalidraw');
       const blob = await exportToBlob({ elements: userElements, mimeType: 'image/png', appState, files });
-      const pngBase64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result.split(',')[1]);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      });
+      const pngBase64 = await blobToBase64(blob);
 
       const { answer, solution } = await solveDrawing({ pngBase64, auto });
       // In auto mode an empty answer means "still being written" — stay silent
@@ -217,16 +258,17 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
       excalidrawAPI.updateScene({ elements: [...cleaned, ...newElements] });
     } catch (e) {
       console.error('Solve error:', e);
-      if (!auto) alert('Could not solve the drawing. Please try again.');
+      if (!auto) alert(isOffline(e) ? 'AI solve needs internet.' : typeof e === 'string' ? e : 'Could not solve the drawing. Please try again.');
     } finally {
       solvingRef.current = false;
       setSolving(false);
     }
-  }, [excalidrawAPI]);
+  }, [excalidrawAPI, showToast]);
 
   // Auto-solve: once the pen goes idle after a change, run a silent solve
   // (the backend only answers finished questions)
-  const scheduleAutoSolve = useCallback(() => {
+  const scheduleAutoSolve = useCallback((elements, appState) => {
+    if (savedVersion.current === null && !appState.isLoading) savedVersion.current = versionOf(elements.filter(el => !el.isDeleted));
     if (!autoSolve) return;
     clearTimeout(autoTimerRef.current);
     autoTimerRef.current = setTimeout(() => runSolve({ auto: true }), AUTO_SOLVE_IDLE_MS);
@@ -275,6 +317,11 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
               SOLVING…
             </span>
           )}
+          {!online && (
+            <span role="status" style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+              AI NEEDS INTERNET
+            </span>
+          )}
           <PowerButton
             on={autoSolve}
             onClick={() => handleAutoToggle(!autoSolve)}
@@ -282,17 +329,22 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
             size={36}
           />
           <button
+            onClick={() => runSolve()}
+            disabled={solving || !online || failed}
+            style={{ padding: '8px 12px', borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-mid)', cursor: solving || !online || failed ? 'not-allowed' : 'pointer', opacity: solving || !online || failed ? 0.5 : 1, whiteSpace: 'nowrap' }}
+          >SOLVE</button>
+          <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || failed}
             style={{ padding: '8px 12px', borderRadius: 7, border: 'none', background: 'var(--accent)', color: 'var(--accent-fg)', cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.5 : 1, whiteSpace: 'nowrap' }}
           >{saving ? 'SAVING…' : 'SAVE'}</button>
           <button
             onClick={async () => { const ok = await handleSave(); if (ok) onClose(); }}
-            disabled={saving}
+            disabled={saving || failed}
             style={{ padding: '8px 12px', borderRadius: 7, border: 'none', background: 'var(--accent)', color: 'var(--accent-fg)', cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.5 : 1, whiteSpace: 'nowrap' }}
           >SAVE &amp; CLOSE</button>
           <button
-            onClick={onClose}
+            onClick={() => (changed() ? setConfirmClose(true) : onClose())}
             style={{ padding: '8px 12px', borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-mid)', cursor: 'pointer', whiteSpace: 'nowrap' }}
           >CLOSE</button>
         </div>
@@ -300,7 +352,15 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
 
       {/* Canvas */}
       <div style={{ width: '100%', flex: 1, minHeight: 0, position: 'relative' }}>
-        {loading ? (
+        {failed ? (
+          <div role="alert" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, height: '100%', padding: 20, textAlign: 'center', fontFamily: "'Space Grotesk', sans-serif", fontSize: 14, color: 'var(--text-muted)' }}>
+            Could not open this drawing. It is still safe; check your internet connection.
+            <button
+              onClick={load}
+              style={{ padding: '9px 16px', borderRadius: 7, border: 'none', background: 'var(--accent)', color: 'var(--accent-fg)', cursor: 'pointer', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, letterSpacing: '0.06em', fontWeight: 600 }}
+            >TRY AGAIN</button>
+          </div>
+        ) : loading ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--text-label)' }}>
             LOADING CANVAS…
           </div>
@@ -319,6 +379,16 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
           </Suspense>
         )}
       </div>
+
+      {confirmClose && (
+        <ConfirmDialog
+          title="Close without saving?"
+          message="Your last changes to this drawing will be lost."
+          danger
+          onConfirm={onClose}
+          onCancel={() => setConfirmClose(false)}
+        />
+      )}
     </div>
   );
 }

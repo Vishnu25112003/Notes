@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell } from 'electron';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, sep } from 'node:path';
@@ -86,8 +86,19 @@ function createWindow() {
   setTheme(state.background);
   win = new BrowserWindow({ ...state.bounds, minWidth: 360, minHeight: 560, backgroundColor: state.background, autoHideMenuBar: true, icon: fileURLToPath(new URL('./icon.png', import.meta.url)) });
   if (state.maximized) win.maximize();
-  win.on('close', () => {
+  let closing = false;
+  win.on('close', async (e) => {
     try { writeFileSync(stateFile(), JSON.stringify({ bounds: win.getNormalBounds(), maximized: win.isMaximized(), background: state.background })); } catch { /* not worth blocking the close */ }
+    // The last typing is saved first; a save that fails or takes too long is the user's choice
+    e.preventDefault();
+    if (closing) return;
+    closing = true;
+    const saved = await Promise.race([
+      win.webContents.executeJavaScript('window.saveBeforeClose?.() ?? true').catch(() => true),
+      new Promise(r => setTimeout(r, 10000, false)),
+    ]);
+    if (saved || dialog.showMessageBoxSync(win, { type: 'warning', message: 'Your last changes are not saved yet.', detail: 'Check the internet connection, or close and lose them.', buttons: ['Keep open', 'Close anyway'], defaultId: 0, cancelId: 0 }) === 1) win.destroy();
+    closing = false;
   });
   // Locks after the chosen time in the background, and at once when Windows itself locks
   let timer;

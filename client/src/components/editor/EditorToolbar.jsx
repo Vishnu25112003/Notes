@@ -1,6 +1,9 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { uploadImage } from '../../api/upload.js';
 import { createDrawing } from '../../api/drawings.js';
+import { isOffline } from '../../api/client.js';
+import { isAndroid } from '../../lib/platform.js';
+import ActionMenu from '../common/ActionMenu.jsx';
 
 const Divider = () => (
   <span style={{ width: 1, height: 18, background: 'var(--divider)', margin: '0 6px', display: 'inline-block' }} />
@@ -8,6 +11,10 @@ const Divider = () => (
 
 export default function EditorToolbar({ editor, pageId, onOpenDrawing, allowDrawings = true }) {
   const fileRef = useRef(null);
+  const cameraRef = useRef(null);
+  const imageButton = useRef(null);
+  const [photoMenu, setPhotoMenu] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   if (!editor) return null;
 
@@ -38,10 +45,13 @@ export default function EditorToolbar({ editor, pageId, onOpenDrawing, allowDraw
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    setUploading(true);
     try {
       const url = await uploadImage(file);
       editor.chain().focus().insertContent({ type: 'imageBlock', attrs: { src: url, alt: file.name } }).run();
-    } catch { alert('Image upload failed'); }
+    } catch (err) {
+      alert(isOffline(err) ? 'No internet connection. The image was not added.' : `Image upload failed: ${err}`);
+    } finally { setUploading(false); }
     e.target.value = '';
   };
 
@@ -50,7 +60,7 @@ export default function EditorToolbar({ editor, pageId, onOpenDrawing, allowDraw
       const drawing = await createDrawing({ pageId: pageId || null, sceneData: {} });
       editor.chain().focus().insertContent({ type: 'drawingBlock', attrs: { drawingId: drawing._id, exportUrl: null } }).run();
       if (onOpenDrawing) onOpenDrawing(drawing._id);
-    } catch { alert('Could not create drawing'); }
+    } catch (err) { alert(isOffline(err) ? 'No internet connection. The drawing was not created.' : 'Could not create drawing'); }
   };
 
   return (
@@ -90,7 +100,9 @@ export default function EditorToolbar({ editor, pageId, onOpenDrawing, allowDraw
       ))}
       <Divider />
       <button
-        onClick={() => fileRef.current?.click()}
+        ref={imageButton}
+        disabled={uploading}
+        onClick={() => (isAndroid ? setPhotoMenu(o => !o) : fileRef.current?.click())}
         style={{ padding: '6px 9px', borderRadius: 5, border: 'none', background: 'transparent', color: 'var(--text-dim)', cursor: 'pointer', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
         onMouseEnter={e => e.currentTarget.style.color = 'var(--text-mid)'}
         onMouseLeave={e => e.currentTarget.style.color = 'var(--text-dim)'}
@@ -100,9 +112,21 @@ export default function EditorToolbar({ editor, pageId, onOpenDrawing, allowDraw
           <circle cx="9" cy="9" r="2"/>
           <path d="m21 15-5-5L5 21"/>
         </svg>
-        Image
+        {uploading ? 'Uploading…' : 'Image'}
       </button>
       <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageUpload} />
+      {/* The app's file picker has no camera of its own; a phone browser's does */}
+      {isAndroid && <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={handleImageUpload} />}
+      {photoMenu && (
+        <ActionMenu
+          anchor={imageButton.current}
+          onClose={() => setPhotoMenu(false)}
+          items={[
+            { label: 'Choose a photo', onSelect: () => fileRef.current.click() },
+            { label: 'Take a photo', onSelect: () => cameraRef.current.click() },
+          ]}
+        />
+      )}
       {allowDrawings && <button
         onClick={handleInsertDrawing}
         style={{ padding: '6px 9px', borderRadius: 5, border: 'none', background: 'transparent', color: 'var(--accent)', cursor: 'pointer', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}

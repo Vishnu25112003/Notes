@@ -2,6 +2,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { adb, openAndroid, registerSignOutSignIn, signIn } from './apps.js';
+import { mediaTests } from './media.js';
+import { notesTests } from './notes.js';
 import { doc, register, startServer } from './testServer.js';
 
 // Needs a running emulator or a phone with USB debugging, `adb start-server`, and the test app: ./build-android.sh
@@ -62,6 +64,18 @@ test('signs up, refuses wrong and used codes, signs out and in again', () => reg
 test('signs in with a code, and stays signed in after a restart', async () => {
   await signIn(page, HOME, server, user);
   assert.equal(await page.evaluate(() => document.cookie), '');
+  await restart();
+  await page.getByText('Simple Mode').waitFor();
+});
+notesTests(() => ({ page, home: HOME, user }), { phone: true });
+mediaTests(() => ({ page, home: HOME, user, server }), { phone: true });
+test('typing and leaving the app at once keeps the text', async () => {
+  const n = (await user.post('/notes', { title: 'Closing', content: doc('start') })).data;
+  await page.goto(`${HOME}/simple/${n._id}`);
+  await page.locator('.tiptap').click();
+  await page.keyboard.insertText('unsaved ');
+  await sh('input keyevent 3'); // Home
+  await until(async () => /unsaved/.test((await user.get(`/notes/${n._id}`)).data.searchText), 'The text was not saved');
   await restart();
   await page.getByText('Simple Mode').waitFor();
 });

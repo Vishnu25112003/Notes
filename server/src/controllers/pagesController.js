@@ -4,7 +4,7 @@ import Drawing from '../models/Drawing.js';
 import { flattenTipTap } from '../lib/flattenTipTap.js';
 
 export async function getPageTree(req, res) {
-  const pages = await Page.find({ sectionId: req.params.id, userId: req.user.id }).sort({ order: 1 });
+  const pages = await Page.find({ sectionId: req.params.id, userId: req.user.id }).sort({ order: 1 }).select('-content -searchText');
   res.json(pages);
 }
 

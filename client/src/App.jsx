@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Fragment, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
@@ -35,19 +35,24 @@ function AuthRoute() {
   return <AuthScreen />;
 }
 
+// A fresh editor for each note: leaving one saves it, and two notes can never mix
+function OnePerPath({ children }) {
+  return <Fragment key={useLocation().pathname}>{children}</Fragment>;
+}
+
 function AppRoutes() {
   return (
     <Routes>
       <Route path="/auth" element={<AuthRoute />} />
       <Route path="/" element={<ProtectedRoute><HomeScreen /></ProtectedRoute>} />
       <Route path="/simple" element={<ProtectedRoute><SimpleList /></ProtectedRoute>} />
-      <Route path="/simple/:id" element={<ProtectedRoute><SimpleEditor /></ProtectedRoute>} />
+      <Route path="/simple/:id" element={<ProtectedRoute><OnePerPath><SimpleEditor /></OnePerPath></ProtectedRoute>} />
       <Route path="/sections" element={<ProtectedRoute><SectionList /></ProtectedRoute>} />
       <Route path="/sections/:sectionId" element={<ProtectedRoute><SectionWorkspace /></ProtectedRoute>}>
-        <Route path="pages/:pageId" element={<PageEditor />} />
+        <Route path="pages/:pageId" element={<OnePerPath><PageEditor /></OnePerPath>} />
       </Route>
       <Route path="/shared" element={<ProtectedRoute><SharedList /></ProtectedRoute>} />
-      <Route path="/shared/:type/:id" element={<ProtectedRoute><SharedViewer /></ProtectedRoute>} />
+      <Route path="/shared/:type/:id" element={<ProtectedRoute><OnePerPath><SharedViewer /></OnePerPath></ProtectedRoute>} />
       <Route path="/vault/*" element={<ProtectedRoute><Suspense fallback={<Loader fullScreen />}><VaultApp /></Suspense></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

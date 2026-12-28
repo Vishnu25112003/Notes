@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { search as searchApi } from '../../api/search.js';
+import { isOffline } from '../../api/client.js';
 
 const SearchIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--text-dim)' }}>
@@ -15,6 +16,8 @@ export default function SearchBar() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState('');
+  const latest = useRef('');
   const timer = useRef(null);
   const navigate = useNavigate();
   const ref = useRef(null);
@@ -32,14 +35,21 @@ export default function SearchBar() {
   const handleChange = (e) => {
     const q = e.target.value;
     setQuery(q);
+    latest.current = q;
     clearTimeout(timer.current);
     if (!q.trim()) { setResults([]); setOpen(false); return; }
     timer.current = setTimeout(async () => {
       try {
         const res = await searchApi(q);
+        if (latest.current !== q) return; // a slow answer to an older search
+        setProblem('');
         setResults(res);
-        setOpen(true);
-      } catch {}
+      } catch (e) {
+        if (latest.current !== q) return;
+        setProblem(isOffline(e) ? 'Search needs internet' : 'Search failed');
+        setResults([]);
+      }
+      setOpen(true);
     }, 350);
   };
 
@@ -77,7 +87,7 @@ export default function SearchBar() {
             color: 'var(--text-mid)',
           }}
         />
-        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--text-label)', border: '1px solid var(--border)', borderRadius: 4, padding: '1px 5px', whiteSpace: 'nowrap' }}>{SEARCH_KEY}</span>
+        <span className="hidden md:inline" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--text-label)', border: '1px solid var(--border)', borderRadius: 4, padding: '1px 5px', whiteSpace: 'nowrap' }}>{SEARCH_KEY}</span>
       </div>
 
       {open && results.length > 0 && (
@@ -118,7 +128,7 @@ export default function SearchBar() {
           boxShadow: '0 8px 24px -8px rgba(0,0,0,.3)',
           zIndex: 50, padding: '12px 14px',
         }}>
-          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--text-label)' }}>No results</span>
+          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--text-label)' }}>{problem || 'No results'}</span>
         </div>
       )}
     </div>

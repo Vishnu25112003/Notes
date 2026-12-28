@@ -5,7 +5,9 @@
   "scripts": {
     "server": "node start-server.js",
     "test": "node --test --test-concurrency=1",
-    "screens": "node screens.js"
+    "screens": "node screens.js",
+    "phone": "node --test phone.js",
+    "ai": "node --env-file=../server/.env ai.js"
   },
   "devDependencies": {
     "mongodb-memory-server": "^12.1.0",

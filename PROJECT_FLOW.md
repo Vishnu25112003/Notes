@@ -431,7 +431,7 @@ User writes on canvas
       3. Export just the user strokes to PNG base64
       4. solveDrawing({ pngBase64, auto:true })  → POST /api/solve
           → solveController → Groq vision model
-             • model list: [GROQ_MODEL env, 'qwen/qwen3.6-27b']; on 404 auto-discovers an active vision model
+             • model list: [GROQ_MODEL env, 'qwen/qwen3.8-27b']; on 404 auto-discovers an active vision model
              • sends the image + a prompt: "find the question/math, solve it, reply JSON {answer, solution}"
              • auto mode adds a suffix: only answer if the expression ends with '=' / '=?' / '?',
                otherwise return empty (the user is still writing)

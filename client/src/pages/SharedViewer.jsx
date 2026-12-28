@@ -127,11 +127,12 @@ export default function SharedViewer() {
             setState({ status: 'denied' });
             setRequestState(res.requestPending ? 'pending' : null);
           }
-        } catch { /* note deleted */ setState({ status: 'gone' }); }
+        } catch (e) { if (e === 'Not found') setState({ status: 'gone' }); /* else no connection: keep the text and try again */ }
         throw err;
       }
     },
-    [title, contentKey]
+    [title, contentKey],
+    editable && state.kind === 'doc'
   );
 
   const handleRequest = async () => {

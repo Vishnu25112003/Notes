@@ -4,7 +4,7 @@
 // models regularly; the Llama 4 vision models are already gone).
 const GROQ_MODELS = [
   process.env.GROQ_MODEL,
-  'qwen/qwen3.6-27b',
+  'qwen/qwen3.8-27b',
 ].filter(Boolean);
 
 // If every hardcoded model has been retired, ask Groq which active models can

@@ -1,6 +1,6 @@
 # Handoff: Notespace apps
 
-Written 27 December 2026. Read this first, then `APP_PLAN.md` (the full plan, with ticks and test gates).
+Written 27 December 2026, updated 28 December 2026. Read this first, then `APP_PLAN.md` (the full plan, with ticks and test gates).
 
 ## Goal
 
@@ -15,17 +15,25 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 |---|---|
 | 1 Tools and tests | Done |
 | 2 Same-design app on Android and Windows | Done |
-| 3 Sign-in, app lock, devices | Built and tested, 2 checks left (below) |
-| 4 to 11 | Not started |
+| 3 Sign-in, app lock, devices | Tested, including a real fingerprint. Waits for the deploy (below) |
+| 4 Simple notes and Section books | Built. Passes on the website, a real Android phone and the Windows app's code run on Linux; real Windows not run yet |
+| 5 Images, drawing, AI, search, export | Built, started before the Phase 3 and 4 gates closed, at the owner's request. Checks left: see Test gate 5 |
+| 6 to 11 | Not started |
 
 ## What to do next
 
 1. **Finish Phase 3**
-   - Test a real fingerprint on a real Android phone. The emulator test used the phone PIN.
    - Deploy the server change, after the owner's OK. It is backward compatible with the website. Until then, the apps don't get 90-day sign-ins or the device list from the live server.
-2. **Start Phase 4:** simple notes and Section books. Begin with the two autosave bugs in `client/src/hooks/useAutosave.js`:
-   - Opening a note counts as an edit, so its date changes.
-   - The last ~0.9 seconds of typing are lost when leaving a note.
+2. **Finish Phase 4:** run `npm test` in `tests/` on a Windows PC with the emulator. The same checks passed on a real phone on 28 December, but the emulator suite has not been run since they were added. Rebuild first (`npm run build`, `npm run build:app`, `sh tests/build-android.sh`).
+   - Autosave is in `client/src/hooks/useAutosave.js`. It saves 0.9 s after a change, at once when the note is left or the app goes to the background, one save at a time, and tries again every 5 s after a failure.
+   - The Windows app waits for the last save before it closes, and asks if the save fails (`desktop/main.js`).
+   - Known limit until Phase 7: text is lost if the note is left while there is no connection.
+   - The page list no longer carries every page's text. This small server change goes out with the Phase 3 deploy; the apps and website work with or without it.
+3. **Finish Phase 5:** the checks listed under Test gate 5 in `APP_PLAN.md`.
+   - Files and photos: `client/src/lib/files.js`; Android's share sheet: `AppFiles.java`; drawing: `DrawingCanvas.jsx`; PDF look: `PDF_STYLES` in `client/src/utils/exportNote.js`.
+   - The reference pictures of the drawing screen and the phone section screen are now out of date (new SOLVE button and search box). Retake them on Windows with `npm run screens`.
+   - Known limits: search matches whole words only; a DOC file loads its pictures from the internet; an open drawing is not saved by itself when the phone app is closed from the recent apps.
+4. **Then Phase 6.**
 
 ## Rules agreed with the owner
 
@@ -74,15 +82,17 @@ Commands for tests and real builds are at the end of `APP_PLAN.md`.
 49 of 49 passed: lock and server 25, Windows 13, Android emulator 10, website sign-in 1.
 
 Not checked yet:
-- a real fingerprint
 - running the Windows installer itself
 - the 1, 5 and 15 minute lock delay on Android
 
 ## Good to know
 
-- Android tests use only the emulator `emulator-5554`, never a plugged-in phone. They install a separate test app that talks to the test server.
+- `tests/notes.js` (Phase 4) and `tests/media.js` (Phase 5) hold the checks that the website, Windows and Android tests share.
+- The Windows tests also run on Linux: `cd tests && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a node --test desktop.test.js`.
+- Some terminals set `ELECTRON_FORCE_IS_PACKAGED`, which makes the Windows app use the live website. The tests remove it; do the same when starting the app by hand against a test server.
+- `npm test` uses only the emulator `emulator-5554`, never a plugged-in phone, because it changes the PIN, screen size and airplane mode. For a personal phone use `PHONE=<serial> npm run phone`; it needs `ANDROID_HOME`, and the phone unlocked to allow the install. The emulator tests install a separate test app that talks to the test server.
 - After changing app code, run `sh tests/build-android.sh` before the Android tests, or they test the old build.
 - Sign-up is limited to 20 requests per hour per address, so the server tests can register only a few users.
 - The free server sleeps when idle. The first request can take 30 seconds or more.
-- File downloads and printing from the page don't work inside the Android app. Export (Phase 5) and Vault printing (Phase 9) need an app version.
+- File downloads and printing from the page don't work inside the Android app. Export uses the share sheet; Vault printing (Phase 9) still needs an app version.
 - Other known problems and the phase that fixes each one: see "Problems found in the current site" in `APP_PLAN.md`.

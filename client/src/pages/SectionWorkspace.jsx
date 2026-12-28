@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Outlet } from 'react-router-dom';
 import { getSectionPages, getSections, reorderSectionPages } from '../api/sections.js';
 import PageTreeSidebar from '../components/tree/PageTreeSidebar.jsx';
@@ -85,12 +85,15 @@ export default function SectionWorkspace() {
     if (isMobile && pageId) setSidebarOpen(false);
   }, [pageId, isMobile]);
 
+  const openSection = useRef(sectionId);
+  openSection.current = sectionId;
   const load = async () => {
     try {
       const [pagesData, sectionsData] = await Promise.all([
         getSectionPages(sectionId),
         getSections(),
       ]);
+      if (openSection.current !== sectionId) return; // another section was opened meanwhile
       setPages(pagesData);
       setSection(sectionsData.find(s => String(s._id) === sectionId) || null);
     } finally { setLoading(false); }
@@ -235,6 +238,10 @@ export default function SectionWorkspace() {
                   {!isMobile && <SearchBar />}
                 </div>
               </div>
+
+              {isMobile && (
+                <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--border-faint)', flexShrink: 0 }}><SearchBar /></div>
+              )}
 
               {/* Empty / select-page state */}
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', ...GRID_BG, gap: 14, padding: 20 }}>

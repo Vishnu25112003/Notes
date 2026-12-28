@@ -29,8 +29,9 @@ export default function Editor({ content, onChange, pageId, onOpenDrawing, place
     ],
     content: content || '',
     editable,
-    onUpdate: ({ editor }) => {
-      onChange && onChange(editor.getJSON());
+    onUpdate: ({ editor, transaction }) => {
+      // Opening or clicking into a note also fires this, when the editor only tidies the document
+      if (transaction.docChanged) onChange && onChange(editor.getJSON());
     },
     editorProps: {
       attributes: { class: 'tiptap min-h-[200px] px-1 py-2 focus:outline-none' },

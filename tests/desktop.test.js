@@ -4,7 +4,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openWindows, registerSignOutSignIn, signIn } from './apps.js';
-import { register, startServer } from './testServer.js';
+import { mediaTests } from './media.js';
+import { notesTests } from './notes.js';
+import { doc, register, startServer } from './testServer.js';
 
 // Needs the built app pages first: npm run build:app --prefix client
 let server, user, app, page, note, section;
@@ -47,6 +49,39 @@ test('signs in with a code; the page never sees the cookie; the sign-in survives
   assert.equal(await page.evaluate(() => document.cookie), '');
   await reopen();
   await page.getByText('Simple Mode').waitFor();
+});
+notesTests(() => ({ page, home: app.home, user }));
+mediaTests(() => ({ page, home: app.home, user, server }), {
+  exported: async press => {
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), press()]);
+    return { name: file.suggestedFilename(), body: await readFile(await file.path()) };
+  },
+});
+test('typing and closing the window at once keeps the text', async () => {
+  const n = (await user.post('/notes', { title: 'Closing', content: doc('start') })).data;
+  await page.goto(`app://notespace/simple/${n._id}`);
+  await page.locator('.tiptap').click();
+  await page.keyboard.insertText('unsaved ');
+  await reopen();
+  assert.match((await user.get(`/notes/${n._id}`)).data.searchText, /unsaved/);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('app://notespace/');
+  await page.getByText('Simple Mode').waitFor();
+});
+test('drawing and closing the window at once keeps the drawing', async () => {
+  const d = (await user.post('/drawings', {})).data;
+  const n = (await user.post('/notes', { title: 'Closing drawing', content: doc({ type: 'drawingBlock', attrs: { drawingId: d._id } }) })).data;
+  await page.goto(`app://notespace/simple/${n._id}`);
+  await page.getByTitle('Edit drawing').click();
+  await page.locator('.excalidraw canvas.interactive').waitFor();
+  await page.waitForTimeout(500);
+  await page.locator('.excalidraw [data-testid="toolbar-rectangle"]').first().click({ force: true });
+  await page.mouse.move(300, 300); await page.mouse.down(); await page.mouse.move(400, 400, { steps: 3 }); await page.mouse.up();
+  await page.locator('.excalidraw .undo-button-container button:not([disabled])').first().waitFor(); // something is drawn
+  await reopen();
+  assert.equal((await user.get(`/drawings/${d._id}`)).data.sceneData.elements.length, 1);
+  assert.ok((await user.get(`/notes/${n._id}`)).data.content.content[0].attrs.exportUrl, 'The note has no preview');
+  await page.setViewportSize({ width: 1280, height: 800 });
 });
 test('the theme is remembered after a restart', async () => {
   const theme = () => page.evaluate(() => document.documentElement.getAttribute('data-theme') || document.documentElement.className);

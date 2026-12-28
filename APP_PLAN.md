@@ -2,8 +2,9 @@
 
 Turn the Notespace website into an Android app and a Windows app with the **same design and every feature**, working online and offline.
 
-**Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for a real-phone fingerprint test and your OK to deploy the server change.
+**Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for your OK to deploy the server change. Phase 4 is built and passes on the website, a real Android phone and the Windows app's code run on Linux; it waits for a run on real Windows.
 **Branch:** `app`. New here? Read `HANDOFF.md` first. The live website and server stay untouched until you approve a deploy.
+**Owner's decisions, 28 December 2026:** work is backed up on `app` only. Do not merge it into `main` and do not deploy. The real-Windows checks wait until the owner is at their Windows PC.
 
 ## Rules
 
@@ -22,9 +23,9 @@ Marks: `[ ]` to do · `[x]` done and checked · `[!]` blocked (reason written be
 | 0 | Study the website and plan | **Done** |
 | 1 | Tools and test setup | **Done** |
 | 2 | Same-design app on Android and Windows | **Done** |
-| 3 | Sign-in, fingerprint and PIN | Built, 2 checks left |
-| 4 | Simple notes and Section books (online) | To do |
-| 5 | Images, drawing, AI, search, export (online) | To do |
+| 3 | Sign-in, fingerprint and PIN | Tested; waits for your OK to deploy |
+| 4 | Simple notes and Section books (online) | Built; real-Windows check left |
+| 5 | Images, drawing, AI, search, export (online) | Built; 2 checks left, both on real Windows |
 | 6 | Sharing | To do |
 | 7 | Offline storage and sync | To do |
 | 8 | Git-style conflicts | To do |
@@ -81,7 +82,7 @@ You type -> saved on this device at once -> waiting list -> internet? -> server 
 
 - [x] Install Java and the Android SDK (you approved this)
 - [x] Create an Android emulator
-- [ ] Connect your real phone by USB (not needed until the fingerprint tests in Phase 3)
+- [x] Connect your real phone by USB
 - [x] Add Capacitor and Electron to the project
 - [x] Set up a local server with its own test database and test users
 - [x] Add automatic tests for the current server and website, so later changes can't silently break them
@@ -131,23 +132,23 @@ You type -> saved on this device at once -> waiting list -> internet? -> server 
 - [x] The app stays signed in after a restart, and locks at the chosen time (the timing is tested on Windows; on Android only the lock at start is)
 - [x] A removed device can't get in
 - [x] Website sign-in still works
-- [ ] A real fingerprint on a real phone (the emulator test used the phone PIN)
+- [x] A real fingerprint on a real phone (vivo V2355, Android 16, 28 December 2026)
 - [ ] **Your OK, then deploy the server change**
 
 ## Phase 4: Simple notes and Section books (online)
 
 Simple notes are single pages. Sections work like a book: section, pages, sub-pages, at any depth.
 
-- [ ] Simple: list, count, create, open, rename, delete, last-updated time
-- [ ] Sections: list, create, rename, delete
-- [ ] Pages: create, sub-pages, rename, delete, move up/down, drag to reorder, breadcrumbs, hide sidebar
-- [ ] Phone: page list opens as a slide-in panel
-- [ ] Editor: H1-H3, bold, italic, underline, bullet list, numbered list, colours in existing notes
-- [ ] Fix: opening a note must not change its date
-- [ ] Fix: typing just before leaving a note must not be lost
-- [ ] Clear Saving / Saved / Error status
+- [x] Simple: list, count, create, open, rename, delete, last-updated time
+- [x] Sections: list, create, rename, delete
+- [x] Pages: create, sub-pages, rename, delete, move up/down, drag to reorder, breadcrumbs, hide sidebar
+- [x] Phone: page list opens as a slide-in panel
+- [x] Editor: H1-H3, bold, italic, underline, bullet list, numbered list, colours in existing notes
+- [x] Fix: opening a note must not change its date
+- [x] Fix: typing just before leaving a note must not be lost
+- [x] Clear Saving / Saved / Error status
 
-**Test gate 4**
+**Test gate 4** (28 December 2026: passes on the website, a real Android phone and the Windows app's code run on Linux. Not yet run on real Windows, so nothing is ticked. Not tested on the phone: dragging pages, a slow save and a failed save)
 - [ ] Every action above works on both apps, and the change shows on the website
 - [ ] Opening 10 notes changes no dates
 - [ ] Type and leave at once, close the app, or press Back: nothing is lost
@@ -157,12 +158,17 @@ Simple notes are single pages. Sections work like a book: section, pages, sub-pa
 ## Phase 5: Images, drawing, AI, search, export (online)
 
 - [ ] Images: gallery and camera on the phone, file picker on Windows, resize, remove
-- [ ] Drawing: create, edit, save, preview in the note, delete, finger and stylus
-- [ ] AI solve: the SOLVE button and Auto mode, **online only**, with a clear message when offline
-- [ ] Search across notes and pages, opening the right result
-- [ ] Export: PDF, DOC, Markdown, TXT. Android uses the save/share sheet because website-style downloads don't work inside an app
+- [x] Drawing: create, edit, save, preview in the note, delete, finger and stylus
+- [x] AI solve: the SOLVE button and Auto mode, **online only**, with a clear message when offline
+- [x] Search across notes and pages, opening the right result
+- [x] Export: PDF, DOC, Markdown, TXT. Android uses the save/share sheet because website-style downloads don't work inside an app
 
-**Test gate 5**
+**Test gate 5** (28 December 2026: passes on the website, a real Android phone and the Windows app's code run on Linux, with stand-ins for the AI and the image store. Nothing is ticked until these are checked too:)
+- [x] A photo taken with the phone's camera arrives in the note (the camera and the photo picker both open)
+- [x] The real AI answers a sum and a text question, using the live key (`npm run ai` in `tests/`)
+- [ ] Windows' own Save window when exporting, and the DOC file opened in Word (the exported files themselves are checked in the Windows app's code on Linux)
+- [ ] The whole suite on real Windows
+
 - [ ] Large photo, denied permission and lost connection are handled
 - [ ] A drawing made on the phone opens correctly on Windows and the website
 - [ ] AI answers a sum and a text question; nothing is sent while offline
@@ -306,6 +312,7 @@ npm run build:app --prefix client    build the app pages (Windows)
 sh tests/build-android.sh            build the Android test app, which talks to the test server only
 cd tests
 npm test                             server, Windows app and Android app (needs the emulator; never uses a plugged-in phone)
+PHONE=<serial> npm run phone         notes and fingerprint checks on your own phone; installs the test app, then removes it
 npm run screens                      open every website screen and retake the reference pictures
 npm run screens -- windows           the same in the Windows app, compared with the reference pictures
 npm run screens -- windows phone     only one size, so two runs can go side by side

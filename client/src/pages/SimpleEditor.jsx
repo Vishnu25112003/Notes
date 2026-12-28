@@ -62,7 +62,8 @@ export default function SimpleEditor() {
   const contentKey = JSON.stringify(content);
   const saveStatus = useAutosave(
     () => updateNote(id, { title: titleRef.current, content: contentRef.current }),
-    [title, contentKey]
+    [title, contentKey],
+    !loading
   );
 
   if (loading) return <Loader fullScreen />;

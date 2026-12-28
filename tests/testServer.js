@@ -2,6 +2,7 @@
 // every setting is given here, so nothing is read from server/.env.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { MongoMemoryServer } from 'mongodb-memory-server';
@@ -17,13 +18,31 @@ export async function startServer({ port = 0 } = {}) {
   port ||= 20000 + Math.floor(Math.random() * 20000);
   const mongo = await MongoMemoryServer.create();
   const uri = mongo.getUri('notespace_test');
-  const child = spawn(process.execPath, ['src/server.js'], {
+  // Stand-ins for the image store (Cloudinary) and the AI (Groq): they count what arrives and give a fixed answer
+  const uploads = [];
+  let questions = 0;
+  const fake = createServer((req, res) => {
+    let size = 0;
+    req.on('data', d => { size += d.length; });
+    req.on('end', () => {
+      const ai = req.url.includes('/chat/completions');
+      if (ai) questions++; else uploads.push(size);
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(ai
+        ? { choices: [{ message: { content: '{"answer":"42","solution":"Because."}' } }] }
+        : { secure_url: 'https://res.cloudinary.com/demo/image/upload/sample.jpg', result: 'ok' }));
+    });
+  });
+  await new Promise(r => fake.listen(0, '127.0.0.1', r));
+  const services = `http://127.0.0.1:${fake.address().port}`;
+  const child = spawn(process.execPath, ['--import', new URL('./fake-ai.js', import.meta.url).href, 'src/server.js'], {
     cwd: serverDir,
     env: {
       SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
       NODE_ENV: 'test', PORT: String(port), MONGODB_URI: uri, CLIENT_ORIGIN: ORIGIN,
       TOTP_ENC_KEY: randomBytes(32).toString('base64'), RP_ID: 'localhost', RP_ORIGIN: ORIGIN, TRUST_PROXY: '',
-      CLOUDINARY_CLOUD_NAME: '', CLOUDINARY_API_KEY: '', CLOUDINARY_API_SECRET: '', GROQ_API_KEY: '',
+      CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'test', CLOUDINARY_API_SECRET: 'test', GROQ_API_KEY: 'test',
+      CLOUDINARY_URL: `cloudinary://test:test@test?upload_prefix=${services}`, FAKE_SERVICES: services,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -42,11 +61,15 @@ export async function startServer({ port = 0 } = {}) {
   return {
     base, port, db,
     log: () => log,
+    uploads,
+    get questions() { return questions; },
     // A code works once per 30 s; forgetting the last one lets a test use the next straight away
     allowCodeReuse: username => db.collection('users').updateOne({ username }, { $set: { totpLastStep: null } }),
     async stop() {
       await db.close();
       child.kill();
+      fake.close();
+      fake.closeAllConnections();
       await mongo.stop();
     },
   };
