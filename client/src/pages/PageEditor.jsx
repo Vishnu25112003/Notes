@@ -64,6 +64,7 @@ export default function PageEditor() {
   const contentRef = useRef(content);
   titleRef.current = title;
   contentRef.current = content;
+  const shown = useRef({}); // as last loaded or stored
 
   useEffect(() => {
     setLoading(true);
@@ -71,6 +72,7 @@ export default function PageEditor() {
       setPage(p);
       setTitle(p.title);
       setContent(p.content);
+      shown.current = { title: p.title, content: p.content };
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [pageId]);
@@ -83,24 +85,29 @@ export default function PageEditor() {
   const contentKey = JSON.stringify(content);
   const saveStatus = useAutosave(
     async () => {
-      await updatePage(pageId, { title: titleRef.current, content: contentRef.current });
+      const now = { title: titleRef.current, content: contentRef.current };
+      await updatePage(pageId, now, shown.current);
+      shown.current = now;
       onRefresh();
     },
     [title, contentKey],
     !loading && !!page
   );
 
-  // Changed on another device: show it, unless something was typed here that is not stored yet
+  // Changed on another device: show it, but never replace what was typed here and is not stored yet
   const [copy, setCopy] = useState(0);
   const statusRef = useRef(saveStatus);
   statusRef.current = saveStatus;
   useSynced(async ids => {
     if (loading || !ids.has(pageId)) return;
     const next = await getPage(pageId).catch(() => null);
-    if (statusRef.current !== 'saved') return;
-    if (!next) { setPage(null); return; }
-    if (next.title !== titleRef.current) setTitle(next.title);
-    if (JSON.stringify(settle(contentRef.current)) !== JSON.stringify(next.content)) { setContent(next.content); setCopy(c => c + 1); }
+    if (!next) { if (statusRef.current !== 'saved') return; setPage(null); return; }
+    if (titleRef.current === shown.current.title && next.title !== titleRef.current) { shown.current.title = next.title; setTitle(next.title); }
+    if (contentRef.current === shown.current.content && JSON.stringify(settle(contentRef.current)) !== JSON.stringify(next.content)) {
+      shown.current.content = next.content;
+      setContent(next.content);
+      setCopy(c => c + 1);
+    }
   });
 
   if (loading) return <Loader />;

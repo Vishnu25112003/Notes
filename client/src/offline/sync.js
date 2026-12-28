@@ -16,7 +16,7 @@ let running = null;
 let again = null;
 let timer;
 let failures = 0;
-let state = { waiting: 0, last: null, syncing: false, problem: null }; // problem: null | 'offline' | what the server said
+let state = { waiting: 0, conflicts: 0, notice: null, last: null, syncing: false, problem: null }; // problem: null | 'offline' | what the server said
 const listeners = new Set();
 const set = next => { state = { ...state, ...next }; listeners.forEach(l => l()); };
 
@@ -43,11 +43,11 @@ export function startSync(username) {
   user = username;
   checked = false;
   failures = 0;
-  set({ waiting: 0, last: null, problem: null });
+  set({ waiting: 0, conflicts: 0, notice: null, last: null, problem: null });
   const ready = Promise.resolve(previous).then(() => store.closeStore()).then(() => store.openStore(username));
   opened = ready.then(async () => {
     if (user !== username) return;
-    set({ waiting: await store.countWaiting(), last: await store.getMeta('last') || null });
+    set({ ...await store.count(), last: await store.getMeta('last') || null });
     sync();
   }).catch(() => set({ problem: 'The notes on this device could not be opened' }));
 }
@@ -125,9 +125,9 @@ export function sync({ sendOnly = false } = {}) {
       set({ problem: e.response ? `The server answered ${e.response.status}` : unreachable ? 'offline' : 'Something went wrong on this device' });
     } finally {
       store.notSent();
-      const waiting = halted ? 0 : await store.countWaiting().catch(() => 0);
+      const counts = halted ? {} : await store.count().catch(() => ({}));
       running = null;
-      set(user === owner ? { syncing: false, waiting } : { syncing: false });
+      set(user === owner ? { syncing: false, ...counts } : { syncing: false });
       clearTimeout(timer);
       if (user) timer = setTimeout(tick, ok ? EVERY : RETRY[Math.min(failures, RETRY.length) - 1]);
     }
@@ -152,7 +152,7 @@ async function deliver(op) {
   // An upload that ends after its sync was given up must not go on: by now someone else may be signed in
   const still = () => { if (halted || run !== stopped) throw new Error('Stopped'); };
   if (op.type === 'create') return api.post(path, op.data, raw);
-  if (op.type === 'delete') return api.delete(`${path}/${op.id}`, raw);
+  if (op.type === 'delete') return api.post('/sync/delete', { kind: op.kind, id: op.id, edits: op.edits, changes: op.changes }, raw);
   if (op.type === 'reorder') return api.patch(`/sections/${op.id}/pages/reorder`, op.data, raw);
   if (op.type === 'export') {
     const key = op.data.exportUrl;
@@ -172,7 +172,7 @@ async function deliver(op) {
     still();
     await store.keepImage(url, blob, key);
   }
-  return api.put(`${path}/${op.id}`, store.settle(op.data), raw);
+  return api.put(`${path}/${op.id}`, { ...store.settle(op.data), baseEdits: op.base.edits, change: op.change }, raw);
 }
 
 // Sends the waiting list in order. Returns what the server said about changes it can't take, which stay in the list.
@@ -185,14 +185,19 @@ async function send() {
       if (await store.wasSent(op, answer)) announce([op.id]);
     } catch (e) {
       const status = e.response?.status;
-      if (op.type === 'delete' && status === 404) await store.wasSent(op);
+      if (op.type === 'update' && status === 409) { await store.compare(op, e.response.data.current); announce([op.id]); }
+      else if (op.type === 'delete' && status === 409) {
+        await store.undoDelete(op);
+        again = { sendOnly: false };
+        set({ notice: `“${op.title || 'Untitled'}” was changed on another device, so it was not deleted` });
+      } else if (op.type === 'delete' && status === 404) await store.wasSent(op);
       else if (op.type === 'reorder' && (status === 400 || status === 404)) { await store.giveUpOrder(op); again ??= { sendOnly: false }; }
       else if (status === 404 || status === 410) announce(await store.deletedElsewhere(op.kind, [op.id]));
       // Others may depend on a new note or page, and these say "later" about everything
       else if (!status || op.type === 'create' || [401, 408, 423, 429, 502, 503, 504].includes(status)) throw e;
       else { skip.add(op.seq); refused = `1 change was refused (${e.response.data?.error || status})`; }
     }
-    set({ waiting: await store.countWaiting() });
+    set(await store.count());
   }
   store.notSent();
   return refused;
@@ -236,15 +241,21 @@ async function fetchImages() {
 const changedHere = async result => {
   const done = await result;
   if (user) {
-    set({ waiting: await store.countWaiting() });
+    set(await store.count());
     sync({ sendOnly: true });
   }
   return done;
 };
 export const create = (kind, data) => changedHere(store.create(kind, data));
-export const update = (kind, id, data) => changedHere(store.update(kind, id, data));
+export const update = (kind, id, data, from) => changedHere(store.update(kind, id, data, from));
 export const remove = (kind, id) => changedHere(store.remove(kind, id));
 export const reorder = (sectionId, data) => changedHere(store.reorder(sectionId, data));
+export const conflicts = () => opened.then(store.conflicts);
+export const conflict = id => opened.then(() => store.conflict(id));
+export const keptVersions = () => opened.then(store.kept);
+export const resolveConflict = async (id, chosen, options) => announce(await changedHere(store.resolve(id, chosen, options)));
+export const restoreVersion = async key => { const id = await changedHere(store.restore(key)); announce([id]); return id; };
+export const clearNotice = () => set({ notice: null });
 export async function exportDrawing(id, pngBase64) {
   const png = new Blob([Uint8Array.from(atob(pngBase64), c => c.charCodeAt(0))], { type: 'image/png' });
   const exportUrl = await store.addImage(png);

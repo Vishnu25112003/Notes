@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { isApp, listenForLinks } from './lib/platform.js';
 import { OfflineBar } from './components/common/SyncStatus.jsx';
+import { ConflictList, ConflictView } from './pages/Conflicts.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import AuthScreen from './pages/AuthScreen.jsx';
@@ -67,6 +68,8 @@ function AppRoutes() {
       </Route>
       <Route path="/shared" element={<ProtectedRoute><SharedList /></ProtectedRoute>} />
       <Route path="/shared/:type/:id" element={<ProtectedRoute><OnePerPath><SharedViewer /></OnePerPath></ProtectedRoute>} />
+      {isApp && <Route path="/conflicts" element={<ProtectedRoute><ConflictList /></ProtectedRoute>} />}
+      {isApp && <Route path="/conflicts/:id" element={<ProtectedRoute><OnePerPath><ConflictView /></OnePerPath></ProtectedRoute>} />}
       <Route path="/vault/*" element={<ProtectedRoute><Suspense fallback={<Loader fullScreen />}><VaultApp /></Suspense></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

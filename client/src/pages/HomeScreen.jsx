@@ -54,7 +54,8 @@ export default function HomeScreen() {
   const { username, logout } = useAuth();
   const [showDeviceModal, setShowDeviceModal] = useState(false);
   const [pendingRequests, setPendingRequests] = useState(0);
-  const { waiting } = useSyncState();
+  const { waiting: unsent, conflicts } = useSyncState();
+  const waiting = unsent + conflicts;
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   useEffect(() => {

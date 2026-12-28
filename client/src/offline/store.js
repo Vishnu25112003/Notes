@@ -1,6 +1,7 @@
 // The notes kept on this device (the apps only). Every change is stored together with an entry in `outbox`, the list
 // of changes the server has not received yet; sync.js sends them. Each account has its own database.
 import { flattenTipTap } from '../lib/flattenTipTap.js';
+import { sameText, withPreviews } from '../lib/merge.js';
 
 const DOCS = ['notes', 'sections', 'pages', 'drawings'];
 const NEW = { notes: { title: 'Untitled', content: {} }, sections: { title: 'Untitled Section' }, pages: { title: 'Untitled Page', content: {}, parentId: null, order: 0 }, drawings: { pageId: null, sceneData: {}, exportUrl: null } };
@@ -105,12 +106,24 @@ export async function search(query) {
 const withText = doc => ('content' in doc ? { ...doc, searchText: flattenTipTap(doc.content) } : doc);
 const waiting = async (s, test) => (await ask(s.outbox.getAll())).filter(op => op.seq !== sending && test(op));
 
-// Several changes to one thing are sent as one, at the place of the last: what it needs is sent before it
+// Several changes to one thing are sent as one, at the place of the last: what it needs is sent before it.
+// `base` is what the change was made on: the server's count of edits, and the fields as they were.
+// `change` names this change; `tried` are the names of earlier ones that may have arrived without an answer.
 async function queue(s, op, test) {
-  const [earlier] = await waiting(s, o => o.type === op.type && test(o));
-  if (earlier) await ask(s.outbox.delete(earlier.seq));
-  await ask(s.outbox.add({ ...op, data: { ...earlier?.data, ...op.data } }));
+  const all = await waiting(s, o => o.type === op.type && test(o));
+  for (const { seq } of all) await ask(s.outbox.delete(seq));
+  const first = all[0];
+  const { seq: _seq, attempted: _attempted, ...merged } = Object.assign({}, ...all, op);
+  merged.data = Object.assign({}, ...all.map(o => o.data), op.data);
+  if (op.base) {
+    const edits = op.base.edits === STALE ? STALE : first ? first.base?.edits : op.base.edits;
+    merged.base = Object.assign({}, op.base, ...[...all].reverse().map(o => o.base), { edits });
+    merged.tried = all.flatMap(o => [...(o.tried || []), ...(o.attempted ? [o.change] : [])]);
+    merged.change = newId();
+  }
+  await ask(s.outbox.add(merged));
 }
+const STALE = -1; // never the server's count, so it answers with what it has and the two get compared
 
 export const create = (kind, data) => tx([kind, 'outbox'], 'readwrite', async s => {
   const _id = newId();
@@ -124,15 +137,21 @@ export const create = (kind, data) => tx([kind, 'outbox'], 'readwrite', async s 
   return doc;
 });
 
-export const update = (wantedKind, wantedId, data) => tx([...new Set([wantedKind, 'notes', 'outbox', 'meta'])], 'readwrite', async s => {
+// `from`: what the editor was showing when this was written. It can be behind what a sync has just stored here.
+export const update = (wantedKind, wantedId, data, from) => tx([...new Set([wantedKind, 'notes', 'outbox', 'meta'])], 'readwrite', async s => {
   const { kind, doc } = await find(s, wantedKind, wantedId);
   if (!doc) throw 'Not found';
   // Only what is really different counts as a change: opening a note must not touch its date
-  const diff = Object.fromEntries(Object.entries(settle(data)).filter(([k, v]) => v !== undefined && !same(settle(doc[k]), v)));
+  const diff = Object.fromEntries(Object.entries(settle(data)).filter(([k, v]) => v !== undefined && !same(settle(doc[k]), v) && !(from && same(settle(from[k]), v))));
   if (!Object.keys(diff).length) return doc;
   const next = withText({ ...doc, ...diff, updatedAt: now() });
   await ask(s[kind].put(next));
-  await queue(s, { type: 'update', kind, id: doc._id, data: diff }, o => o.id === doc._id);
+  const base = { edits: doc.edits ?? 0 };
+  for (const field of Object.keys(diff)) {
+    base[field] = from?.[field] ?? doc[field];
+    if (!sameText(settle(base[field]), settle(doc[field]))) base.edits = STALE;
+  }
+  await queue(s, { type: 'update', kind, id: doc._id, data: diff, base }, o => o.id === doc._id);
   return next;
 });
 
@@ -159,7 +178,17 @@ async function family(s, kind, id) {
 export const remove = (kind, id) => tx([...DOCS, 'outbox'], 'readwrite', async s => {
   const gone = await family(s, kind, id);
   const ids = new Set(gone.map(g => g[1]));
-  for (const [k, i] of gone) await ask(s[k].delete(i));
+  const ops = (await ask(s.outbox.getAll())).filter(o => ids.has(o.id));
+  // The state each was last seen in: the server keeps all of it if someone wrote in any of them since
+  const edits = {};
+  let title = '';
+  for (const [k, i] of gone) {
+    const doc = await ask(s[k].get(i));
+    if (i === id) title = doc?.title || '';
+    edits[i] = doc?.edits ?? (ops.some(o => o.type === 'create' && o.id === i) ? 1 : 0);
+    await ask(s[k].delete(i));
+  }
+  const changes = ops.filter(o => o.change).flatMap(o => [...(o.tried || []), o.change]);
   for (const op of await waiting(s, () => true)) {
     if (ids.has(op.id)) await ask(s.outbox.delete(op.seq));
     else if (op.type === 'reorder' && op.data.orderedIds.some(i => ids.has(i))) {
@@ -168,7 +197,7 @@ export const remove = (kind, id) => tx([...DOCS, 'outbox'], 'readwrite', async s
     }
   }
   // Also for something the server may never have seen: a create could have arrived without its answer coming back
-  await ask(s.outbox.add({ type: 'delete', kind, id }));
+  await ask(s.outbox.add({ type: 'delete', kind, id, title, edits, changes }));
 });
 
 export const reorder = (sectionId, { parentId, orderedIds }) => tx(['pages', 'outbox'], 'readwrite', async s => {
@@ -226,11 +255,19 @@ export const exportDrawing = (id, key) => tx(['drawings', 'outbox'], 'readwrite'
 
 // ── For sync.js ──
 
-export const countWaiting = () => tx(['outbox'], 'readonly', s => ask(s.outbox.count()));
+export const count = () => tx(['outbox'], 'readonly', async s => {
+  const all = await ask(s.outbox.getAll());
+  const conflicts = all.filter(o => o.conflict).length;
+  return { waiting: all.length - conflicts, conflicts };
+});
 
-export const nextToSend = skip => tx(['outbox'], 'readonly', async s => {
-  const op = (await ask(s.outbox.getAll())).find(o => !skip.has(o.seq));
+export const nextToSend = skip => tx(['outbox'], 'readwrite', async s => {
+  const all = await ask(s.outbox.getAll());
+  // The person has to choose first; the preview of such a drawing waits with it
+  const undecided = new Set(all.filter(o => o.conflict).map(o => o.id));
+  const op = all.find(o => !skip.has(o.seq) && !o.conflict && !(o.type === 'export' && undecided.has(o.id)));
   sending = op?.seq ?? null; // set inside the step, so a change made here meanwhile can't slip into this entry
+  if (op && !op.attempted) { op.attempted = true; await ask(s.outbox.put(op)); }
   return op;
 });
 export const notSent = () => { sending = null; };
@@ -238,9 +275,12 @@ export const notSent = () => { sending = null; };
 // What the server says, with the changes it has not received yet on top
 async function rebase(s, kind, fromServer, except) {
   const { share: _share, userId: _user, __v: _v, ...doc } = fromServer;
+  const online = { ...NEW[kind], ...doc };
   for (const op of await ask(s.outbox.getAll())) {
     if (op.seq === except) continue;
     if ((op.type === 'update' || op.type === 'export') && op.id === doc._id) Object.assign(doc, op.data);
+    // It changed there once more while the person had not chosen yet
+    if (op.conflict && op.id === doc._id && op.conflict.edits !== online.edits) await ask(s.outbox.put({ ...op, conflict: online }));
     if (op.type === 'reorder' && kind === 'pages' && op.data.orderedIds.includes(doc._id)) doc.order = op.data.orderedIds.indexOf(doc._id);
   }
   return withText({ ...NEW[kind], ...doc });
@@ -254,6 +294,16 @@ export const wasSent = (op, answer) => tx([...DOCS, 'outbox'], 'readwrite', asyn
   sending = null;
   const before = answer?._id && await ask(s[op.kind].get(op.id));
   if (!before) return false; // deleted here while it was on its way
+  // What was written since is based on this answer
+  const fields = { ...NEW[op.kind], ...answer };
+  for (const next of await waiting(s, o => o.id === op.id && o.base && !o.conflict)) {
+    next.base.edits = answer.edits;
+    for (const f of Object.keys(next.data)) {
+      if (f in op.data) next.base[f] = fields[f];
+      else if (!sameText(settle(next.base[f]), fields[f])) next.base.edits = STALE;
+    }
+    await ask(s.outbox.put(next));
+  }
   const doc = await rebase(s, op.kind, answer);
   await ask(s[op.kind].put(doc));
   return looksDifferent(before, doc);
@@ -286,6 +336,144 @@ export const giveUpOrder = op => tx(['pages', 'outbox', 'meta'], 'readwrite', as
   await ask(s.meta.put(0, 'cursor'));
 });
 
+// The server has a newer document than the one this change was made on. Returns false if the person has to choose.
+export const compare = (op, answer) => tx([op.kind, 'outbox'], 'readwrite', async s => {
+  sending = null;
+  const online = { ...NEW[op.kind], ...answer };
+  const now = await ask(s.outbox.get(op.seq));
+  if (!now) return true; // deleted here meanwhile
+  const mine = settle(now.data);
+  // Our own change, whose answer got lost: only what was written after it is new
+  if ([...(now.tried || []), now.change].includes(online.lastChange)) Object.assign(now.base, online);
+  const data = {};
+  let clash = false;
+  for (const [f, value] of Object.entries(mine)) {
+    const base = settle(now.base[f]);
+    if (same(value, online[f])) continue;
+    if (sameText(value, online[f])) { data[f] = value; continue; }
+    if (sameText(value, base)) { // only the preview of a drawing is new here
+      if (f === 'content') data[f] = withPreviews(online[f], value, base);
+      continue;
+    }
+    data[f] = value;
+    if (!sameText(online[f], base)) clash = true;
+  }
+  if (clash) await ask(s.outbox.put({ ...now, conflict: online }));
+  else if (Object.keys(data).length) await ask(s.outbox.put({ ...now, data, base: { ...Object.fromEntries(Object.keys(data).map(f => [f, online[f]])), edits: online.edits ?? 0 } }));
+  else await ask(s.outbox.delete(now.seq));
+  if (await ask(s[op.kind].get(op.id))) await ask(s[op.kind].put(await rebase(s, op.kind, answer)));
+  return !clash;
+});
+
+// Refused, because someone wrote in it since: it comes back with everything in it
+export const undoDelete = op => tx(['outbox', 'meta'], 'readwrite', async s => {
+  await ask(s.outbox.delete(op.seq));
+  sending = null;
+  await ask(s.meta.put(0, 'cursor'));
+});
+
+// ── The person chooses between two versions ──
+
+const conflictOf = async (s, id) => (await ask(s.outbox.getAll())).find(o => o.conflict && o.id === id);
+const FIELDS = ['title', 'content', 'sceneData', 'exportUrl'];
+const pickFields = doc => Object.fromEntries(FIELDS.filter(f => doc?.[f] !== undefined).map(f => [f, doc[f]]));
+
+export const conflicts = () => tx([...DOCS, 'outbox'], 'readonly', async s => {
+  const out = [];
+  for (const o of (await ask(s.outbox.getAll())).filter(x => x.conflict)) {
+    const doc = await ask(s[o.kind].get(o.id));
+    out.push({ id: o.id, kind: o.kind, title: doc?.title, at: o.conflict.updatedAt });
+  }
+  return out;
+});
+
+export const conflict = id => tx([...DOCS, 'outbox'], 'readonly', async s => {
+  const op = await conflictOf(s, id);
+  if (!op) return null;
+  const doc = await ask(s[op.kind].get(id));
+  // A field only one side touched has no base here; what is online then counts as unchanged
+  return { id, kind: op.kind, edits: op.conflict.edits, base: settle({ ...pickFields(op.conflict), ...pickFields(op.base) }), mine: settle(pickFields(doc)), online: pickFields(op.conflict), mineAt: doc.updatedAt, onlineAt: op.conflict.updatedAt };
+});
+
+const MONTH = 30 * 24 * 3600_000;
+export const kept = () => tx(['meta'], 'readwrite', async s => {
+  const all = [];
+  for (const key of await ask(s.meta.getAllKeys(IDBKeyRange.bound('kept:', 'kept;')))) {
+    const entry = await ask(s.meta.get(key));
+    if (Date.now() - entry.at > MONTH) await ask(s.meta.delete(key));
+    else all.push({ key, ...entry });
+  }
+  return all.sort((a, b) => b.at - a.at);
+});
+
+// `version`: { title, content } of a note or page, or { sceneData, exportUrl } of a drawing
+async function addAsNote(s, version, suffix) {
+  const add = async (kind, first, data) => {
+    const _id = newId();
+    await ask(s[kind].put(withText({ ...NEW[kind], ...first, ...data, _id, version: 0, createdAt: now(), updatedAt: now() })));
+    await ask(s.outbox.add({ type: 'create', kind, id: _id, data: { ...first, _id } }));
+    await ask(s.outbox.add({ type: 'update', kind, id: _id, data, base: { ...NEW[kind], ...first, edits: 0 }, change: newId() }));
+    return _id;
+  };
+  let { title, content } = version;
+  if (version.sceneData) {
+    const exportUrl = version.exportUrl || null;
+    const drawingId = await add('drawings', {}, { sceneData: version.sceneData });
+    await ask(s.drawings.put({ ...await ask(s.drawings.get(drawingId)), exportUrl }));
+    if (isWaiting(exportUrl)) await ask(s.outbox.add({ type: 'export', kind: 'drawings', id: drawingId, data: { exportUrl } }));
+    title = 'Drawing';
+    content = { type: 'doc', content: [{ type: 'drawingBlock', attrs: { drawingId, exportUrl } }, { type: 'paragraph' }] };
+  } else content = content?.type ? drawingsToImages(content) : { type: 'doc', content: [{ type: 'paragraph' }] };
+  title = `${title || 'Untitled'} (${suffix})`;
+  return add('notes', { title }, { content });
+}
+
+export const restore = key => tx([...DOCS, 'outbox', 'meta'], 'readwrite', async s => {
+  const id = await addAsNote(s, await ask(s.meta.get(key)), 'older version');
+  await ask(s.meta.delete(key));
+  return id;
+});
+
+// `chosen`: the fields as they should be. `edits`: the online version the person was looking at.
+export const resolve = (id, chosen, { edits, both }) => tx([...DOCS, 'outbox', 'meta'], 'readwrite', async s => {
+  const op = await conflictOf(s, id);
+  if (!op || op.conflict.edits !== edits) throw 'Changed again';
+  const { kind, conflict: online } = op;
+  const doc = await ask(s[kind].get(id));
+  const mine = pickFields(doc);
+  const fields = Object.keys(op.data);
+  const final = both ? pickFields(online) : { ...pickFields(online), ...chosen };
+  const is = other => fields.every(f => sameText(settle(final[f]), settle(other[f])));
+  if (both) await addAsNote(s, mine, 'from this device');
+  else for (const [side, version] of [['this device', mine], ['online', online]]) {
+    // What was not chosen stays available for 30 days
+    if (!is(version) && kind !== 'sections') await ask(s.meta.put({ at: Date.now(), kind, side, name: doc.title, ...pickFields(version) }, `kept:${newId()}`));
+  }
+  await ask(s.outbox.delete(op.seq));
+  const drawing = kind === 'drawings';
+  if (drawing) {
+    if (is(mine)) final.exportUrl = mine.exportUrl;
+    else for (const o of await waiting(s, x => x.type === 'export' && x.id === id)) await ask(s.outbox.delete(o.seq));
+  }
+  const next = withText({ ...doc, ...final, edits: online.edits, updatedAt: now() });
+  await ask(s[kind].put(next));
+  const data = Object.fromEntries(fields.filter(f => !same(settle(final[f]), online[f])).map(f => [f, final[f]]));
+  if (Object.keys(data).length) {
+    await ask(s.outbox.add({ type: 'update', kind, id, data, change: newId(), base: { ...Object.fromEntries(Object.keys(data).map(f => [f, online[f]])), edits: online.edits ?? 0 } }));
+  }
+  const touched = [id];
+  // The note around a drawing shows its preview
+  if (drawing && final.exportUrl) for (const k of ['notes', 'pages']) for (const n of await ask(s[k].getAll())) {
+    if (!JSON.stringify(n.content ?? '').includes(id)) continue;
+    const content = withPreviews(n.content, { type: 'doc', content: [{ type: 'drawingBlock', attrs: { drawingId: id, exportUrl: final.exportUrl } }] });
+    if (same(content, n.content)) continue;
+    await ask(s[k].put({ ...n, content }));
+    await queue(s, { type: 'update', kind: k, id: n._id, data: { content }, base: { edits: n.edits ?? 0, content: n.content } }, o => o.id === n._id);
+    touched.push(n._id);
+  }
+  return touched;
+});
+
 // Drawings of a deleted note are gone too, so their pictures stay as images
 function drawingsToImages(node) {
   if (node.type === 'drawingBlock') return node.attrs?.exportUrl ? { type: 'imageBlock', attrs: { src: node.attrs.exportUrl, alt: 'Drawing', width: node.attrs.width || '100%' } } : null;
@@ -299,13 +487,9 @@ export const deletedElsewhere = (kind, ids) => tx([...DOCS, 'outbox', 'meta'], '
     const doc = await ask(s[kind].get(id));
     const ops = (await ask(s.outbox.getAll())).filter(o => o.id === id);
     if (!doc && !ops.length) continue;
-    if (doc && ops.some(o => o.type === 'update' && 'content' in o.data)) {
-      const _id = newId();
-      const data = { title: `${doc.title} (kept from this device)`, content: drawingsToImages(doc.content) };
-      await ask(s.notes.put(withText({ ...data, _id, version: 0, createdAt: doc.createdAt, updatedAt: now() })));
-      await ask(s.outbox.add({ type: 'create', kind: 'notes', id: _id, data: { _id, title: data.title } }));
-      await ask(s.outbox.add({ type: 'update', kind: 'notes', id: _id, data }));
-      await ask(s.meta.put(_id, `moved:${id}`));
+    if (doc && ops.some(o => o.type === 'update' && ('content' in o.data || 'sceneData' in o.data))) {
+      const _id = await addAsNote(s, pickFields(doc), 'kept from this device');
+      if (kind !== 'drawings') await ask(s.meta.put(_id, `moved:${id}`));
       changed.push(_id);
     }
     for (const op of ops) { await ask(s.outbox.delete(op.seq)); if (op.seq === sending) sending = null; }

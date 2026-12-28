@@ -194,11 +194,48 @@ describe('sync for the apps', () => {
     for (const body of [{ kind: 'users', ids: [n._id] }, { kind: 'notes', ids: [{ $ne: 1 }] }, { kind: 'notes', ids: 'x' }]) ok(await ann.post('/sync/docs', body), 400);
     ok(await client(server.base).get('/sync'), 401);
   });
+  test('an edit made on an old state is refused with the newer document; reordering and previews are no edits', async () => {
+    const n = ok(await ann.post('/notes', { title: 'Base' }), 201);
+    const first = ok(await ann.put(`/notes/${n._id}`, { content: doc('phone'), baseEdits: 1, change: 'c1' }));
+    assert.deepEqual([first.edits, first.lastChange], [2, 'c1']);
+    const { current } = ok(await ann.put(`/notes/${n._id}`, { content: doc('PC'), baseEdits: 1, change: 'c2' }), 409);
+    assert.deepEqual([current.content, current.lastChange, current.edits, current.share, current.userId], [doc('phone'), 'c1', 2, undefined, undefined]);
+    ok(await ann.put(`/notes/${n._id}`, { title: 'From the website' }));
+    const now = ok(await ann.get(`/notes/${n._id}`));
+    assert.deepEqual([now.edits, now.lastChange, now.searchText], [3, null, 'phone']);
+    ok(await eve.put(`/notes/${n._id}`, { title: 'x', baseEdits: 1 }), 404);
+    // Two at the same moment: only one gets in
+    const both = await Promise.all(['a', 'b'].map(title => ann.put(`/notes/${n._id}`, { title, baseEdits: 3 })));
+    assert.deepEqual(both.map(r => r.status).sort(), [200, 409]);
+    const s = ok(await ann.post('/sections', { title: 'S' }), 201);
+    const [a, b] = [ok(await ann.post('/pages', { sectionId: s._id }), 201), ok(await ann.post('/pages', { sectionId: s._id }), 201)];
+    ok(await ann.patch(`/sections/${s._id}/pages/reorder`, { parentId: null, orderedIds: [b._id, a._id] }));
+    assert.equal(ok(await ann.put(`/pages/${a._id}`, { title: 'A', baseEdits: 1 })).edits, 2);
+    ok(await ann.put(`/share/page/${a._id}/settings`, { visibility: 'public', permission: 'edit' }));
+    ok(await eve.put(`/share/page/${a._id}/content`, { content: doc('eve') }));
+    ok(await ann.put(`/pages/${a._id}`, { title: 'A2', baseEdits: 2 }), 409);
+  });
+  test('a delete is refused when anything below was written elsewhere since', async () => {
+    const s = ok(await ann.post('/sections', { title: 'Del' }), 201);
+    const top = ok(await ann.post('/pages', { sectionId: s._id }), 201);
+    const under = ok(await ann.post('/pages', { sectionId: s._id, parentId: top._id }), 201);
+    const known = { [s._id]: 1, [top._id]: 1, [under._id]: 1 };
+    ok(await ann.put(`/pages/${under._id}`, { content: doc('new'), change: 'mine' }));
+    const del = (kind, _id, edits, changes = [], who = ann) => who.post('/sync/delete', { kind, id: _id, edits, changes });
+    ok(await del('sections', s._id, known), 409);
+    ok(await del('pages', top._id, known), 409);
+    ok(await ann.get(`/pages/${under._id}`));
+    ok(await del('sections', s._id, known, [], eve), 404);
+    ok(await del('sections', s._id, known, ['mine']));
+    ok(await ann.get(`/pages/${under._id}`), 404);
+    for (const bad of [['users', s._id], ['notes', { $ne: 1 }]]) ok(await del(...bad, {}), 400);
+    ok(await ann.post('/sync/delete', { kind: 'notes', id: s._id }), 400);
+  });
   test('documents from before versions existed are sent once, and count from there', async () => {
     const n = ok(await ann.post('/notes', { title: 'Old' }), 201);
-    await server.db.collection('simplenotes').updateOne({ title: 'Old' }, { $unset: { version: '', changedAt: '' } });
+    await server.db.collection('simplenotes').updateOne({ title: 'Old' }, { $unset: { version: '', changedAt: '', edits: '' } });
     assert.equal(versionOf((await sync()).changed.notes, n._id), 0);
-    ok(await ann.put(`/notes/${n._id}`, { title: 'Old, edited' }));
+    assert.equal(ok(await ann.put(`/notes/${n._id}`, { title: 'Old, edited', baseEdits: 0 })).edits, 1);
     assert.equal(versionOf((await sync(Date.now() - 5000)).changed.notes, n._id), 1);
   });
 });

@@ -52,33 +52,42 @@ export default function SimpleEditor() {
   const contentRef = useRef(content);
   titleRef.current = title;
   contentRef.current = content;
+  const shown = useRef({}); // as last loaded or stored
 
   useEffect(() => {
     getNote(id).then(n => {
       setTitle(n.title);
       setContent(n.content);
+      shown.current = { title: n.title, content: n.content };
       setLoading(false);
     }).catch(() => navigate('/simple'));
   }, [id]);
 
   const contentKey = JSON.stringify(content);
   const saveStatus = useAutosave(
-    () => updateNote(id, { title: titleRef.current, content: contentRef.current }),
+    async () => {
+      const now = { title: titleRef.current, content: contentRef.current };
+      await updateNote(id, now, shown.current);
+      shown.current = now;
+    },
     [title, contentKey],
     !loading
   );
 
-  // Changed on another device: show it, unless something was typed here that is not stored yet
+  // Changed on another device: show it, but never replace what was typed here and is not stored yet
   const [copy, setCopy] = useState(0);
   const statusRef = useRef(saveStatus);
   statusRef.current = saveStatus;
   useSynced(async ids => {
     if (loading || !ids.has(id)) return;
     const next = await getNote(id).catch(() => null);
-    if (statusRef.current !== 'saved') return;
-    if (!next) { navigate('/simple'); return; }
-    if (next.title !== titleRef.current) setTitle(next.title);
-    if (JSON.stringify(settle(contentRef.current)) !== JSON.stringify(next.content)) { setContent(next.content); setCopy(c => c + 1); }
+    if (!next) { if (statusRef.current !== 'saved') return; navigate('/simple'); return; }
+    if (titleRef.current === shown.current.title && next.title !== titleRef.current) { shown.current.title = next.title; setTitle(next.title); }
+    if (contentRef.current === shown.current.content && JSON.stringify(settle(contentRef.current)) !== JSON.stringify(next.content)) {
+      shown.current.content = next.content;
+      setContent(next.content);
+      setCopy(c => c + 1);
+    }
   });
 
   if (loading) return <Loader fullScreen />;

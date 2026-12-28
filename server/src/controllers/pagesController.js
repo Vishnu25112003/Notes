@@ -2,7 +2,7 @@ import Page from '../models/Page.js';
 import Section from '../models/Section.js';
 import Drawing from '../models/Drawing.js';
 import { flattenTipTap } from '../lib/flattenTipTap.js';
-import { changed, createOnce, rememberDeleted } from '../lib/syncable.js';
+import { changed, createOnce, rememberDeleted, storeEdit } from '../lib/syncable.js';
 
 export async function getPageTree(req, res) {
   const pages = await Page.find({ sectionId: req.params.id, userId: req.user.id }).sort({ order: 1 }).select('-content -searchText');
@@ -41,13 +41,7 @@ export async function updatePage(req, res) {
     update.content = content;
     update.searchText = flattenTipTap(content);
   }
-  const page = await Page.findOneAndUpdate(
-    { _id: req.params.id, userId: req.user.id },
-    update,
-    { new: true }
-  );
-  if (!page) return res.status(404).json({ error: 'Not found' });
-  res.json(page);
+  await storeEdit(Page, req, res, update);
 }
 
 export async function deletePages(ids, userId) {
@@ -58,13 +52,18 @@ export async function deletePages(ids, userId) {
   await Page.deleteMany({ _id: { $in: ids }, userId });
 }
 
-export async function deletePage(req, res) {
-  const ids = [req.params.id];
+// A page and all pages below it
+export async function pageAndBelow(id, userId) {
+  const ids = [id];
   for (let level = ids; level.length;) {
-    level = (await Page.find({ parentId: { $in: level }, userId: req.user.id }).select('_id')).map(p => p._id);
+    level = (await Page.find({ parentId: { $in: level }, userId }).select('_id')).map(p => p._id);
     ids.push(...level);
   }
-  await deletePages(ids, req.user.id);
+  return ids;
+}
+
+export async function deletePage(req, res) {
+  await deletePages(await pageAndBelow(req.params.id, req.user.id), req.user.id);
   res.json({ ok: true });
 }
 

@@ -5,6 +5,7 @@ Turn the Notespace website into an Android app and a Windows app with the **same
 **Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for your OK to deploy the server change. Phase 4 is done. Phases 5, 6 and 7 pass on real Windows and the Android emulator; the few checks left need a phone or the deploy.
 **Branch:** `app`. New here? Read `HANDOFF.md` first. The live website and server stay untouched until you approve a deploy.
 **Owner's decisions, 28 December 2026:** work is backed up on `app` only. Do not merge it into `main` and do not deploy. The real-Windows checks were done the same day.
+**Android first:** since 28 December 2026 the Windows app is paused by the owner's decision. Its state is in `HANDOFF.md`. Until it continues, a gate counts for Android; Windows-only checks stay open.
 
 ## Rules
 
@@ -27,8 +28,8 @@ Marks: `[ ]` to do · `[x]` done and checked · `[!]` blocked (reason written be
 | 4 | Simple notes and Section books (online) | **Done** |
 | 5 | Images, drawing, AI, search, export (online) | Built; 2 checks left: see Test gate 5 |
 | 6 | Sharing | Built; opening links from other apps waits for the deploy |
-| 7 | Offline storage and sync | Built; waits for the database backup and the deploy. Give it to the team only after Phase 8 |
-| 8 | Git-style conflicts | To do |
+| 7 | Offline storage and sync | Built; waits for the database backup and the deploy |
+| 8 | Git-style conflicts | Built; goes out with the Phase 7 deploy |
 | 9 | Vault with fingerprint fix | To do |
 | 10 | Full test and team release | To do |
 | 11 | Play Store (later) | To do |
@@ -215,21 +216,21 @@ Simple notes are single pages. Sections work like a book: section, pages, sub-pa
 
 A conflict happens when the same note changed in two places before syncing.
 
-- [ ] The server refuses to overwrite a newer version and returns it
-- [ ] Conflict screen with **This device** and **Online**: removed text in red, added text in green
-- [ ] Buttons: **Keep mine**, **Keep online**, **Keep both**
-- [ ] **Choose part by part**: accept mine or online for each changed paragraph, then preview and save
-- [ ] Changes in different paragraphs are pre-selected together; you still confirm
-- [ ] Title, drawing, and edited-here-but-deleted-there conflicts
-- [ ] Phone: versions stacked. PC: side by side
-- [ ] Conflicts wait in a list; other notes keep syncing
-- [ ] The version you didn't choose is kept for 30 days
+- [x] The server refuses to overwrite a newer version and returns it
+- [x] Conflict screen with **This device** and **Online**: removed text in red, added text in green
+- [x] Buttons: **Keep mine**, **Keep online**, **Keep both**
+- [x] **Choose part by part**: accept mine or online for each changed paragraph, then preview and save
+- [x] Changes in different paragraphs are pre-selected together; you still confirm
+- [x] Title, drawing, and edited-here-but-deleted-there conflicts. Written here but deleted there: kept as a new note. Deleted here but written there: it comes back, with a message
+- [x] Phone: versions stacked. PC: side by side
+- [x] Conflicts wait in a list; other notes keep syncing
+- [x] The version you didn't choose is kept for 30 days, on the device where the choice was made (Home, OLDER VERSIONS)
 
-**Test gate 8**
-- [ ] Edit the same note on Android and Windows offline, reconnect, and try every button
-- [ ] The final text is identical on both apps and the website
-- [ ] Edit against delete, and three devices, lose nothing
-- [ ] A new conflict during conflict solving is handled
+**Test gate 8** (28 December 2026: passes on the Android emulator and real Windows, with the test server acting as the other device)
+- [x] Edit the same note on Android and Windows offline, reconnect, and try every button
+- [x] The final text is identical on both apps and the website
+- [x] Edit against delete, and three devices, lose nothing
+- [x] A new conflict during conflict solving is handled
 
 ## Phase 9: Vault with fingerprint fix
 
@@ -297,7 +298,7 @@ A conflict happens when the same note changed in two places before syncing.
 |---|---|
 | Opening a note changes its date | Phase 4 |
 | Typing in the last second before leaving can be lost | Phase 4 |
-| Two people saving the same note: the last one silently wins | Phase 8 |
+| Two people saving the same note: the last one silently wins | Phase 8 for the apps. Still so on the website, and when editing someone else's shared note |
 | Slow first load; the free server sleeps when idle | Phase 7 for notes, Phase 11 for the server |
 | Vault fingerprint is unreliable | Phase 9 |
 | The code boxes may not work with Android keyboards | Fixed in Phase 2 |

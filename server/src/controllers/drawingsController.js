@@ -1,7 +1,7 @@
 import Drawing from '../models/Drawing.js';
 import Page from '../models/Page.js';
 import cloudinary from '../lib/cloudinary.js';
-import { createOnce, rememberDeleted } from '../lib/syncable.js';
+import { createOnce, rememberDeleted, storeEdit } from '../lib/syncable.js';
 
 export async function createDrawing(req, res) {
   const { _id, pageId, sceneData } = req.body;
@@ -24,13 +24,7 @@ export async function getDrawing(req, res) {
 }
 
 export async function updateDrawing(req, res) {
-  const drawing = await Drawing.findOneAndUpdate(
-    { _id: req.params.id, userId: req.user.id },
-    { sceneData: req.body.sceneData },
-    { new: true }
-  );
-  if (!drawing) return res.status(404).json({ error: 'Not found' });
-  res.json(drawing);
+  await storeEdit(Drawing, req, res, { sceneData: req.body.sceneData });
 }
 
 export async function exportDrawing(req, res) {

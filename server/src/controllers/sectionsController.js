@@ -1,6 +1,6 @@
 import Section from '../models/Section.js';
 import Page from '../models/Page.js';
-import { createOnce, rememberDeleted } from '../lib/syncable.js';
+import { createOnce, rememberDeleted, storeEdit } from '../lib/syncable.js';
 import { deletePages } from './pagesController.js';
 
 export async function listSections(req, res) {
@@ -15,13 +15,7 @@ export async function createSection(req, res) {
 }
 
 export async function updateSection(req, res) {
-  const section = await Section.findOneAndUpdate(
-    { _id: req.params.id, userId: req.user.id },
-    { title: req.body.title },
-    { new: true }
-  );
-  if (!section) return res.status(404).json({ error: 'Not found' });
-  res.json(section);
+  await storeEdit(Section, req, res, { title: req.body.title });
 }
 
 export async function deleteSection(req, res) {

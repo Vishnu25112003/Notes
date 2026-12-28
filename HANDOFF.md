@@ -20,7 +20,17 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 | 5 Images, drawing, AI, search, export | Built, started before the Phase 3 and 4 gates closed, at the owner's request. Checks left: see Test gate 5 |
 | 6 Sharing | Built, started early at the owner's request. Checks left: see Test gate 6 |
 | 7 Offline storage and sync | Built, started early at the owner's request. Waits for a backup of the live database and the deploy |
-| 8 to 11 | Not started |
+| 8 Choosing between two versions | Built. Goes out with the Phase 7 deploy |
+| 9 to 11 | Not started. **Next: Phase 9 on Android** (Vault with fingerprint) |
+
+## Windows app: paused
+
+Owner's decision, 28 December 2026: **finish the Android app first**, then come back to Windows.
+
+- **Works, tested on real Windows:** phases 2 to 8, that is sign-in, PIN lock, devices, notes, Section books, images, drawing, AI, search, export, sharing, offline storage, sync and choosing between two versions. When it was paused, the last commit was `4ee4935` (Phase 7); Phase 8 came with the Android work.
+- **Installer:** `desktop/dist/Notespace-Setup-0.1.0.exe` was built **before** Phase 7 and was never run. Build a new one with `npm run installer` in `desktop/`, after the server is deployed.
+- **Still to do on Windows:** run the installer; Phase 9 (Vault with authenticator code and master password, or a QR approved by the phone); Phase 10 (final installer, test on another PC).
+- The screens are shared with Android, so Android work also changes the Windows app. Keep running `desktop.test.js` and `offline.test.js`, so nothing breaks while it waits.
 
 ## What to do next
 
@@ -44,8 +54,13 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
    - It syncs at start, after each change, when the app or the connection comes back, and every 30 s while on the screen.
    - A new image is `local:<id>` until it is uploaded. The server never gets such an address.
    - Text written here in a note that was deleted elsewhere comes back as a new simple note, "… (kept from this device)".
-   - Known limits: when two devices change the same note, the last one still wins until Phase 8, so **don't give the offline app to the team before Phase 8**. DOC and Markdown export wait until new pictures are uploaded; PDF works. If Android kills the app within 2 seconds of an offline sign-out, the next start signs in again; the notes were already erased from the device.
-6. **Then Phase 8.**
+   - Known limits: DOC and Markdown export wait until new pictures are uploaded; PDF works. If Android kills the app within 2 seconds of an offline sign-out, the next start signs in again; the notes were already erased from the device.
+6. **Phase 8 is built.** Good to know:
+   - Every change waiting in the app remembers what it was based on (`base` in `store.js`). The server refuses it with a 409 if someone wrote in the note since (`storeEdit` in `lib/syncable.js`, by the `edits` count).
+   - Changes to different things, such as a title here and the text there, are merged without asking. Otherwise the change waits as a conflict and everything else keeps syncing.
+   - Comparing is in `client/src/lib/merge.js`; the screen is `client/src/pages/Conflicts.jsx`.
+   - Known limits: the website, and editing someone else's shared note, still work as "the last one wins". They replace what is online, but an app that changed the same note notices it. Versions that were not chosen are kept only on that device, and signing out removes them.
+7. **Then Phase 9, Android first.** It starts with a check on the owner's own phone: why the Vault fingerprint fails now.
 
 ## Rules agreed with the owner
 
@@ -93,7 +108,7 @@ Commands for tests and real builds are at the end of `APP_PLAN.md`.
 
 ## Last test results (28 December 2026, on the owner's Windows PC)
 
-Nothing failed: lock and server 31, website 26, real Windows 37 (2 skipped on purpose), Windows offline 11, Android emulator 38 (7 more are skipped on Android on purpose). A change made in the real Windows app also reached the real Android app and back by itself, within about 30 s.
+Nothing failed: server, lock and comparing 38, website 26, real Windows 37 (2 skipped on purpose), Windows offline 11, Windows conflicts 6, Android emulator 44 (7 more are skipped on Android on purpose). A change made in the real Windows app also reached the real Android app and back by itself, within about 30 s.
 
 Not checked yet:
 - running the Windows installer itself
@@ -101,7 +116,7 @@ Not checked yet:
 
 ## Good to know
 
-- `tests/notes.js` (Phase 4) and `tests/media.js` (Phase 5) and `tests/sharing.js` (Phase 6) hold the checks that the website, Windows and Android tests share. `tests/offline.js` (Phase 7) is shared by Windows and Android; `tests/connection.js` cuts the connection for it.
+- `tests/notes.js` (Phase 4) and `tests/media.js` (Phase 5) and `tests/sharing.js` (Phase 6) hold the checks that the website, Windows and Android tests share. `tests/offline.js` (Phase 7) is shared by Windows and Android; `tests/connection.js` cuts the connection for it. `tests/conflicts.js` (Phase 8) is shared the same way.
 - The Windows tests also run on Linux: `cd tests && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a node --test desktop.test.js`.
 - Some terminals set `ELECTRON_FORCE_IS_PACKAGED`, which makes the Windows app use the live website. The tests remove it; do the same when starting the app by hand against a test server.
 - `npm test` uses only the emulator `emulator-5554`, never a plugged-in phone, because it changes the PIN, screen size and airplane mode. For a personal phone use `PHONE=<serial> npm run phone`; it needs `ANDROID_HOME`, and the phone unlocked to allow the install. The emulator tests install a separate test app that talks to the test server.

@@ -60,6 +60,7 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
   const [failed, setFailed] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const shown = useRef(null); // the drawing as last loaded or stored
   const savedVersion = useRef(null); // null until the drawing is on screen
   const [autoSolve, setAutoSolve] = useState(true);
   const [toast, setToast] = useState(null);
@@ -95,6 +96,7 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
     setLoading(true);
     getDrawing(drawingId)
       .then(d => {
+        shown.current = { sceneData: d.sceneData };
         setInitialData(d.sceneData && Object.keys(d.sceneData).length > 0 ? d.sceneData : null);
         setLoading(false);
       })
@@ -121,7 +123,8 @@ export default function DrawingCanvas({ drawingId, onClose, onSaved }) {
         appState: { viewBackgroundColor: appState.viewBackgroundColor },
         files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))), // pictures inside the drawing
       };
-      await updateDrawing(drawingId, { sceneData });
+      await updateDrawing(drawingId, { sceneData }, shown.current);
+      shown.current = { sceneData };
 
       const { exportToBlob } = await import('@excalidraw/excalidraw');
       const blob = await exportToBlob({ elements, mimeType: 'image/png', appState, files });

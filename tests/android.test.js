@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { adb, openAndroid, registerSignOutSignIn, signIn } from './apps.js';
 import { startConnection } from './connection.js';
+import { conflictTests } from './conflicts.js';
 import { mediaTests } from './media.js';
 import { notesTests } from './notes.js';
 import { offlineTests } from './offline.js';
@@ -76,6 +77,7 @@ notesTests(() => ({ page, home: HOME, user }), { phone: true, app: true });
 mediaTests(() => ({ page, home: HOME, user, server }), { phone: true, app: true });
 sharingTests(() => ({ page, home: HOME, user, server }), { phone: true, app: true, site: 'http://localhost:5000' });
 offlineTests(() => ({ page, home: HOME, user, server, link, reopen: restart }), { phone: true });
+conflictTests(() => ({ page, home: HOME, user, link }));
 test('typing and leaving the app at once keeps the text', async () => {
   const n = (await user.post('/notes', { title: 'Closing', content: doc('start') })).data;
   await page.goto(`${HOME}/simple/${n._id}`);

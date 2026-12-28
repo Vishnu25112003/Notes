@@ -1,6 +1,6 @@
 import SimpleNote from '../models/SimpleNote.js';
 import { flattenTipTap } from '../lib/flattenTipTap.js';
-import { createOnce, rememberDeleted } from '../lib/syncable.js';
+import { createOnce, rememberDeleted, storeEdit } from '../lib/syncable.js';
 
 export async function listNotes(req, res) {
   const notes = await SimpleNote.find({ userId: req.user.id })
@@ -35,13 +35,7 @@ export async function updateNote(req, res) {
     update.content = content;
     update.searchText = flattenTipTap(content);
   }
-  const note = await SimpleNote.findOneAndUpdate(
-    { _id: req.params.id, userId: req.user.id },
-    update,
-    { new: true }
-  );
-  if (!note) return res.status(404).json({ error: 'Not found' });
-  res.json(note);
+  await storeEdit(SimpleNote, req, res, update);
 }
 
 export async function deleteNote(req, res) {
