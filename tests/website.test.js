@@ -7,6 +7,7 @@ import { signIn } from './apps.js';
 import { readFile } from 'node:fs/promises';
 import { mediaTests } from './media.js';
 import { notesTests } from './notes.js';
+import { sharingTests } from './sharing.js';
 import { doc, ORIGIN, register, startServer } from './testServer.js';
 
 // Needs the built website first: npm run build --prefix client
@@ -47,6 +48,8 @@ mediaTests(() => notes, {
     return { name: file.suggestedFilename(), body: await readFile(await file.path()) };
   },
 });
+
+sharingTests(() => notes, { site: ORIGIN });
 
 test('closing the tab with unsaved text asks first, and saves meanwhile', async () => {
   const { page, home, user } = notes;

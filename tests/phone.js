@@ -11,6 +11,7 @@ import { _android } from 'playwright';
 import { APP, signIn } from './apps.js';
 import { mediaTests } from './media.js';
 import { notesTests } from './notes.js';
+import { sharingTests } from './sharing.js';
 import { doc, register, startServer } from './testServer.js';
 
 const serial = process.env.PHONE;
@@ -91,6 +92,22 @@ test('typing and leaving the app at once keeps the text', async () => {
   await adb('shell', 'input keyevent 3'); // Home
   await new Promise(r => setTimeout(r, 1500));
   assert.match((await user.get(`/notes/${n._id}`)).data.searchText, /unsaved/);
+});
+
+sharingTests(() => ({ page, home: HOME, user, server }), { phone: true, site: 'http://localhost:5000' });
+
+test('a share link from another app opens the note, with the app open or closed', async () => {
+  const n = (await user.post('/notes', { title: 'Linked', content: doc('found me') })).data;
+  const view = () => adb('shell', `am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://psnnotes.vercel.app/shared/note/${n._id} ${APP}`);
+  await page.goto(`${HOME}/`);
+  await page.getByText('Simple Mode').waitFor();
+  await view();
+  await page.locator('.tiptap', { hasText: 'found me' }).waitFor();
+  await adb('shell', `am force-stop ${APP}`);
+  await view();
+  page = await (await device.webView({ pkg: APP }, { timeout: 30000 })).page();
+  page.setDefaultTimeout(10000);
+  await page.locator('.tiptap', { hasText: 'found me' }).waitFor();
 });
 
 test('Image opens the photo picker and the camera, and a photo taken arrives in the note', async () => {

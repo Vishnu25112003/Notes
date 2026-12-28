@@ -45,14 +45,18 @@ const chip = (text, color) => (
 export default function SharedList() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const navigate = useNavigate();
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true);
+    setFailed(false);
     getSharedWithMe()
       .then(setItems)
-      .catch(() => setItems([]))
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
-  }, []);
+  };
+  useEffect(load, []);
 
   if (loading) return <Loader fullScreen />;
 
@@ -128,7 +132,17 @@ export default function SharedList() {
         })}
       </div>
 
-      {items.length === 0 && (
+      {failed && (
+        <div role="alert" style={{ textAlign: 'center', padding: '60px 20px' }}>
+          <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 17, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 16 }}>Could not load what is shared with you. Check your internet connection.</div>
+          <button
+            onClick={load}
+            style={{ padding: '10px 18px', borderRadius: 7, border: 'none', background: 'var(--accent)', color: 'var(--accent-fg)', cursor: 'pointer', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, letterSpacing: '0.06em', fontWeight: 600 }}
+          >TRY AGAIN</button>
+        </div>
+      )}
+
+      {!failed && items.length === 0 && (
         <div style={{ textAlign: 'center', padding: '60px 20px' }}>
           <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 17, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8 }}>Nothing shared with you yet</div>
           <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, letterSpacing: '0.04em', color: 'var(--text-label)' }}>NOTES OTHERS SHARE WITH YOU WILL APPEAR HERE</div>

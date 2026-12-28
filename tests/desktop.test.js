@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openWindows, registerSignOutSignIn, signIn } from './apps.js';
 import { mediaTests } from './media.js';
 import { notesTests } from './notes.js';
+import { sharingTests } from './sharing.js';
 import { doc, register, startServer } from './testServer.js';
 
 // Needs the built app pages first: npm run build:app --prefix client
@@ -67,6 +68,18 @@ test('typing and closing the window at once keeps the text', async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('app://notespace/');
   await page.getByText('Simple Mode').waitFor();
+});
+// The built pages carry the live address in share links; a click on a link of the server in use opens in the app
+sharingTests(() => ({ page, home: app.home, user, server }), { site: 'https://psnnotes.vercel.app' });
+test('a share link clicked in a note opens inside the app, after the note is saved', async () => {
+  const target = (await user.post('/notes', { title: 'Link target', content: doc('found me') })).data;
+  const href = `http://localhost:${server.port}/shared/note/${target._id}`;
+  const n = (await user.post('/notes', { title: 'Has a link', content: doc({ type: 'paragraph', content: [{ type: 'text', text: 'open this', marks: [{ type: 'link', attrs: { href } }] }] }) })).data;
+  await page.goto(`app://notespace/simple/${n._id}`);
+  await page.getByPlaceholder('Title').fill('Saved first');
+  await page.evaluate(url => { window.open(url); }, href);
+  await page.locator('.tiptap', { hasText: 'found me' }).waitFor(); // the owner's link goes to the note itself
+  assert.equal((await user.get(`/notes/${n._id}`)).data.title, 'Saved first');
 });
 test('drawing and closing the window at once keeps the drawing', async () => {
   const d = (await user.post('/drawings', {})).data;

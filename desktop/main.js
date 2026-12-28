@@ -112,8 +112,11 @@ function createWindow() {
   win.webContents.on('did-change-theme-color', (_e, color) => {
     if (color) { setTheme(color); win.setBackgroundColor(color); }
   });
-  // Only our own pages open in the app; web links go to the normal browser
-  const openOutside = (url) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); };
+  // Only our own pages and share links open in the app; web links go to the normal browser
+  const openOutside = (url) => {
+    if (url.startsWith(SITE + '/shared/')) win.webContents.executeJavaScript(`dispatchEvent(new CustomEvent('app:open', { detail: ${JSON.stringify(url)} }))`).catch(() => {});
+    else if (/^(https?|mailto):/.test(url)) shell.openExternal(url);
+  };
   win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => {
     if (e.url.startsWith(HOME)) return;

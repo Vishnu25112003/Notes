@@ -19,6 +19,26 @@ export function applySystemTheme(theme) {
   AppTheme?.set({ dark: theme === 'dark' });
 }
 
+// ── A share link opened from another app (Android) or clicked inside the Windows app (desktop/main.js) ──
+export function listenForLinks(open) {
+  const go = url => {
+    const path = new URL(url).pathname;
+    if (/^\/shared\/(note|page|section)\/[0-9a-f]{24}$/.test(path)) open(path);
+  };
+  const onOpen = e => go(e.detail);
+  window.addEventListener('app:open', onOpen);
+  const fresh = window.location.pathname === '/'; // the link that started the app counts once, not after a reload
+  const listener = isAndroid && import('@capacitor/app').then(async ({ App }) => {
+    const launch = fresh && await App.getLaunchUrl();
+    if (launch?.url) go(launch.url);
+    return App.addListener('appUrlOpen', ({ url }) => go(url));
+  });
+  return () => {
+    window.removeEventListener('app:open', onOpen);
+    if (listener) listener.then(l => l.remove());
+  };
+}
+
 // ── Android Back button: closes the top-most open layer, else goes back, else leaves the app ──
 const layers = [];
 

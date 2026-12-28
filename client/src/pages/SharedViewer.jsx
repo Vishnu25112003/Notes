@@ -6,6 +6,7 @@ import Loader from '../components/common/Loader.jsx';
 import SaveStatus from '../components/common/SaveStatus.jsx';
 import ThemeToggle from '../components/common/ThemeToggle.jsx';
 import { useAutosave } from '../hooks/useAutosave.js';
+import { isOffline } from '../api/client.js';
 
 const MONO = "'JetBrains Mono', monospace";
 const SANS = "'Space Grotesk', sans-serif";
@@ -35,6 +36,8 @@ const LockIcon = () => (
     <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
   </svg>
 );
+
+const explain = (e, what) => alert(isOffline(e) ? `No internet connection. ${what}` : `${what} ${e}`);
 
 function CenterCard({ icon, title, children }) {
   return (
@@ -97,7 +100,7 @@ export default function SharedViewer() {
         setContent(res.note.content);
         setState({ status: 'ok', kind: 'doc', owner: res.owner, permission: res.permission, allowClone: res.allowClone });
       })
-      .catch(() => setState({ status: 'gone' }));
+      .catch(e => setState({ status: e === 'Not found' ? 'gone' : 'failed' }));
   };
 
   useEffect(() => {
@@ -126,6 +129,10 @@ export default function SharedViewer() {
             setRevoked(true);
             setState({ status: 'denied' });
             setRequestState(res.requestPending ? 'pending' : null);
+          } else if (res.permission === 'view') {
+            // The text stays on the screen, so it can still be copied
+            setState(s => ({ ...s, permission: 'view' }));
+            alert('The owner changed this to view only. Your last changes were not saved.');
           }
         } catch (e) { if (e === 'Not found') setState({ status: 'gone' }); /* else no connection: keep the text and try again */ }
         throw err;
@@ -141,7 +148,8 @@ export default function SharedViewer() {
       const res = await requestAccess(type, id);
       if (res.status === 'already-has-access') { load(); return; }
       setRequestState('pending');
-    } catch {
+    } catch (e) {
+      explain(e, 'The request was not sent.');
       setRequestState(null);
     }
   };
@@ -152,7 +160,8 @@ export default function SharedViewer() {
     try {
       const res = await cloneShared(type, id);
       navigate(type === 'section' ? `/sections/${res.id}` : `/simple/${res.id}`);
-    } catch {
+    } catch (e) {
+      explain(e, 'It was not copied.');
       setCloning(false);
     }
   };
@@ -163,12 +172,36 @@ export default function SharedViewer() {
     try {
       const res = await createSharedSectionPage(id, { title: 'Untitled Page' });
       navigate(`/shared/page/${res.id}`);
-    } catch {
+    } catch (e) {
+      explain(e, 'The page was not created.');
       setCreatingPage(false);
     }
   };
 
   if (state.status === 'loading') return <Loader fullScreen />;
+
+  if (state.status === 'failed') {
+    return (
+      <div className="min-h-screen flex flex-col" style={{ background: 'var(--bg)' }}>
+        <div style={{ height: 3, background: 'linear-gradient(90deg,var(--accent),var(--accent-2) 55%,transparent)' }} />
+        <CenterCard title="Could not open this">
+          <div role="alert" style={{ fontFamily: SANS, fontSize: 13, color: 'var(--text-dim)', marginBottom: 20, lineHeight: 1.5 }}>
+            Check your internet connection.
+          </div>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => { setState({ status: 'loading' }); load(); }}
+              style={{ padding: '10px 18px', borderRadius: 7, border: 'none', background: 'var(--accent)', color: 'var(--accent-fg)', cursor: 'pointer', fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', fontWeight: 600 }}
+            >TRY AGAIN</button>
+            <button
+              onClick={() => navigate('/shared')}
+              style={{ padding: '10px 18px', borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-mid)', cursor: 'pointer', fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', fontWeight: 600 }}
+            >BACK TO SHARED</button>
+          </div>
+        </CenterCard>
+      </div>
+    );
+  }
 
   if (state.status === 'gone') {
     return (

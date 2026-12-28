@@ -1,5 +1,6 @@
-import { Fragment, lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Fragment, lazy, Suspense, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { listenForLinks } from './lib/platform.js';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import AuthScreen from './pages/AuthScreen.jsx';
@@ -41,6 +42,15 @@ function OnePerPath({ children }) {
 }
 
 function AppRoutes() {
+  const navigate = useNavigate();
+  useEffect(() => listenForLinks(async path => {
+    // An open note or drawing is saved before the link takes its place
+    if (await window.saveBeforeClose?.() === false) {
+      alert('Your last changes are not saved yet, so the link was not opened. Try it again when you have internet.');
+      return;
+    }
+    navigate(path);
+  }), [navigate]);
   return (
     <Routes>
       <Route path="/auth" element={<AuthRoute />} />

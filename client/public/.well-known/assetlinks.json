@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.notespace.app",
+      "sha256_cert_fingerprints": ["B6:27:47:F5:38:93:FC:2D:D1:10:D5:69:68:F9:48:B7:4D:70:F3:C1:BD:C1:2A:B9:B7:8B:E1:A5:64:AB:AC:88"]
+    }
+  }
+]

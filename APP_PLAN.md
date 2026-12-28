@@ -26,7 +26,7 @@ Marks: `[ ]` to do · `[x]` done and checked · `[!]` blocked (reason written be
 | 3 | Sign-in, fingerprint and PIN | Tested; waits for your OK to deploy |
 | 4 | Simple notes and Section books (online) | Built; real-Windows check left |
 | 5 | Images, drawing, AI, search, export (online) | Built; 2 checks left, both on real Windows |
-| 6 | Sharing | To do |
+| 6 | Sharing | Built; phone and real-Windows checks left |
 | 7 | Offline storage and sync | To do |
 | 8 | Git-style conflicts | To do |
 | 9 | Vault with fingerprint fix | To do |
@@ -176,14 +176,14 @@ Simple notes are single pages. Sections work like a book: section, pages, sub-pa
 
 ## Phase 6: Sharing
 
-- [ ] Share a note, page or whole section: private or public, view or edit, allow clone
-- [ ] Add or remove people by username
-- [ ] Request access, approve, deny, pending count
-- [ ] Shared with me: open, edit if allowed, clone, add pages in a shared section
-- [ ] Share links use the website address, not the app's internal one
+- [x] Share a note, page or whole section: private or public, view or edit, allow clone
+- [x] Add or remove people by username
+- [x] Request access, approve, deny, pending count
+- [x] Shared with me: open, edit if allowed, clone, add pages in a shared section
+- [x] Share links use the website address, not the app's internal one
 - [ ] Tapping a share link opens the app if installed, otherwise the website
 
-**Test gate 6** (two test users)
+**Test gate 6** (two test users. 28 December 2026: passes on the website, the server and the Windows app's code run on Linux. Not yet run on the phone or real Windows, so nothing is ticked. Links from other apps open the app by themselves only after the website carrying `assetlinks.json` is deployed)
 - [ ] View-only users can't edit, tested in the app and directly against the server
 - [ ] Edit users can edit and add pages; the owner sees them
 - [ ] Removing someone stops their access

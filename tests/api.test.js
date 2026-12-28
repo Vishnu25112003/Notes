@@ -171,6 +171,17 @@ describe('sharing', () => {
     assert.equal(ok(await bob.get(`/share/note/${id}`)).status, 'denied');
     ok(await bob.put(`/share/note/${id}/content`, { title: 'no' }), 403);
   });
+  test('sharing and opening are not edits: the date stays', async () => {
+    const id = await shared('Dated');
+    const date = async () => ok(await ann.get(`/notes/${id}`)).updatedAt;
+    const before = await date();
+    ok(await ann.put(`/share/note/${id}/settings`, { visibility: 'public', permission: 'edit' }));
+    assert.equal(ok(await bob.get(`/share/note/${id}`)).status, 'ok');
+    ok(await ann.post(`/share/note/${id}/users`, { username: 'eveTest' }));
+    assert.equal(await date(), before);
+    ok(await bob.put(`/share/note/${id}/content`, { title: 'Edited' }));
+    assert.notEqual(await date(), before);
+  });
   test('request, approve and deny access', async () => {
     const id = await shared('Ask');
     ok(await bob.post(`/share/note/${id}/request`));

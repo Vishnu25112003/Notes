@@ -18,7 +18,8 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 | 3 Sign-in, app lock, devices | Tested, including a real fingerprint. Waits for the deploy (below) |
 | 4 Simple notes and Section books | Built. Passes on the website, a real Android phone and the Windows app's code run on Linux; real Windows not run yet |
 | 5 Images, drawing, AI, search, export | Built, started before the Phase 3 and 4 gates closed, at the owner's request. Checks left: see Test gate 5 |
-| 6 to 11 | Not started |
+| 6 Sharing | Built, started early at the owner's request. Checks left: see Test gate 6 |
+| 7 to 11 | Not started |
 
 ## What to do next
 
@@ -33,7 +34,10 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
    - Files and photos: `client/src/lib/files.js`; Android's share sheet: `AppFiles.java`; drawing: `DrawingCanvas.jsx`; PDF look: `PDF_STYLES` in `client/src/utils/exportNote.js`.
    - The reference pictures of the drawing screen and the phone section screen are now out of date (new SOLVE button and search box). Retake them on Windows with `npm run screens`.
    - Known limits: search matches whole words only; a DOC file loads its pictures from the internet; an open drawing is not saved by itself when the phone app is closed from the recent apps.
-4. **Then Phase 6.**
+4. **Finish Phase 6:** `npm run phone` runs the sharing and share-link checks (remove the owner's own Notespace from the phone first, with their OK).
+   - Share links: `listenForLinks` in `client/src/lib/platform.js`; Android's link setting is in `AndroidManifest.xml`; the Windows app only opens links clicked inside it.
+   - `client/public/.well-known/assetlinks.json` holds the fingerprint of the debug key on the computer that built the app on 28 December 2026. Add the real signing key's fingerprint in Phase 10 and remove the debug one.
+5. **Then Phase 7.**
 
 ## Rules agreed with the owner
 
@@ -89,7 +93,7 @@ Not checked yet:
 
 ## Good to know
 
-- `tests/notes.js` (Phase 4) and `tests/media.js` (Phase 5) hold the checks that the website, Windows and Android tests share.
+- `tests/notes.js` (Phase 4) and `tests/media.js` (Phase 5) and `tests/sharing.js` (Phase 6) hold the checks that the website, Windows and Android tests share.
 - The Windows tests also run on Linux: `cd tests && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a node --test desktop.test.js`.
 - Some terminals set `ELECTRON_FORCE_IS_PACKAGED`, which makes the Windows app use the live website. The tests remove it; do the same when starting the app by hand against a test server.
 - `npm test` uses only the emulator `emulator-5554`, never a plugged-in phone, because it changes the PIN, screen size and airplane mode. For a personal phone use `PHONE=<serial> npm run phone`; it needs `ANDROID_HOME`, and the phone unlocked to allow the install. The emulator tests install a separate test app that talks to the test server.

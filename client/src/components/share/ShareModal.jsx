@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { WEB_ORIGIN } from '../../lib/platform.js';
+import { isOffline } from '../../api/client.js';
 import Modal from '../common/Modal.jsx';
 import Loader from '../common/Loader.jsx';
 import {
@@ -26,6 +27,7 @@ function Segmented({ value, options, onChange, disabled }) {
         return (
           <button
             key={opt.value}
+            aria-pressed={active}
             onClick={() => !disabled && !active && onChange(opt.value)}
             style={{
               flex: 1,
@@ -55,15 +57,17 @@ export default function ShareModal({ type, id, onClose, noun = 'note' }) {
   const [copied, setCopied] = useState(false);
   const [newUser, setNewUser] = useState('');
   const [userError, setUserError] = useState(null);
+  const [problem, setProblem] = useState('');
 
   useEffect(() => {
-    getShareSettings(type, id).then(setSettings).catch(() => setSettings(null));
+    getShareSettings(type, id).then(setSettings).catch(e => setProblem(isOffline(e) ? 'Sharing needs internet.' : `Could not open sharing: ${e}`));
   }, [type, id]);
 
   const shareLink = `${WEB_ORIGIN}/shared/${type}/${id}`;
 
   const mutate = async (fn) => {
     setBusy(true);
+    setProblem('');
     try {
       setSettings(await fn());
     } finally {
@@ -71,8 +75,9 @@ export default function ShareModal({ type, id, onClose, noun = 'note' }) {
     }
   };
 
-  const changeSetting = (patch) =>
-    mutate(() => updateShareSettings(type, id, patch)).catch(() => {});
+  const change = (fn) =>
+    mutate(fn).catch(e => setProblem(isOffline(e) ? 'No internet connection. Nothing was changed.' : `Not changed: ${e}`));
+  const changeSetting = (patch) => change(() => updateShareSettings(type, id, patch));
 
   const handleAddUser = async () => {
     const username = newUser.trim();
@@ -91,12 +96,13 @@ export default function ShareModal({ type, id, onClose, noun = 'note' }) {
       await navigator.clipboard.writeText(shareLink);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch { /* clipboard unavailable */ }
+    } catch { setProblem('Could not copy. Select the link and copy it yourself.'); }
   };
 
   return (
     <Modal title="Share" onClose={onClose}>
-      {!settings ? (
+      {problem && <div role="alert" style={{ fontFamily: SANS, fontSize: 13, color: 'var(--error)', marginBottom: 14 }}>{problem}</div>}
+      {!settings ? (problem ? null :
         <Loader />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxHeight: '65vh', overflowY: 'auto', paddingRight: 2 }}>
@@ -160,6 +166,7 @@ export default function ShareModal({ type, id, onClose, noun = 'note' }) {
             </div>
             <button
               onClick={() => !busy && changeSetting({ allowClone: !settings.allowClone })}
+              aria-pressed={settings.allowClone}
               title={settings.allowClone ? 'Disable cloning' : 'Enable cloning'}
               style={{
                 width: 42, height: 24, borderRadius: 13, border: '1px solid var(--border)',
@@ -207,8 +214,9 @@ export default function ShareModal({ type, id, onClose, noun = 'note' }) {
                     {VIA_LABELS[u.via] || u.via.toUpperCase()}
                   </span>
                   <button
-                    onClick={() => mutate(() => removeShareUser(type, id, u.userId)).catch(() => {})}
-                    title="Remove access"
+                    onClick={() => change(() => removeShareUser(type, id, u.userId))}
+                    title={`Remove access for ${u.username}`}
+                    aria-label={`Remove access for ${u.username}`}
                     style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', fontSize: 14, lineHeight: 1, padding: '2px 4px', flexShrink: 0 }}
                     onMouseEnter={e => e.currentTarget.style.color = 'var(--error)'}
                     onMouseLeave={e => e.currentTarget.style.color = 'var(--text-dim)'}
@@ -227,11 +235,11 @@ export default function ShareModal({ type, id, onClose, noun = 'note' }) {
                   <div key={r.userId} style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid rgba(124,108,255,.35)', borderRadius: 7, padding: '7px 10px', background: 'rgba(124,108,255,.06)' }}>
                     <span style={{ fontFamily: SANS, fontSize: 13, fontWeight: 600, color: 'var(--text-2)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>@{r.username}</span>
                     <button
-                      onClick={() => mutate(() => approveRequest(type, id, r.userId)).catch(() => {})}
+                      onClick={() => change(() => approveRequest(type, id, r.userId))}
                       style={{ padding: '5px 10px', borderRadius: 6, border: 'none', background: 'var(--accent)', color: 'var(--accent-fg)', cursor: 'pointer', fontFamily: MONO, fontSize: 9.5, letterSpacing: '0.06em', fontWeight: 600, flexShrink: 0 }}
                     >APPROVE</button>
                     <button
-                      onClick={() => mutate(() => denyRequest(type, id, r.userId)).catch(() => {})}
+                      onClick={() => change(() => denyRequest(type, id, r.userId))}
                       style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid var(--error-border, var(--border))', background: 'transparent', color: 'var(--error)', cursor: 'pointer', fontFamily: MONO, fontSize: 9.5, letterSpacing: '0.06em', fontWeight: 600, flexShrink: 0 }}
                     >DENY</button>
                   </div>

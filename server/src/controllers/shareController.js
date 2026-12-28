@@ -60,6 +60,9 @@ function hasAccess(share, userId) {
   );
 }
 
+// Changing who can see a note, or opening it, is not an edit: its date stays
+const saveShare = doc => doc.save({ timestamps: false });
+
 // Adds or upgrades an entry; never downgrades granted/approved to public
 function upsertSharedWith(share, userId, username, via) {
   const existing = share.sharedWith.find(e => String(e.userId) === String(userId));
@@ -185,7 +188,7 @@ export async function resolveShared(req, res) {
       return res.json({ status: 'denied', requestPending });
     }
     if (upsertSharedWith(access.share, req.user.id, req.user.username, 'public')) {
-      await access.doc.save();
+      await saveShare(access.doc);
     }
     const owner = await User.findById(doc.userId).select('username');
     return res.json({
@@ -207,7 +210,7 @@ export async function resolveShared(req, res) {
 
   // Persist public opens in the receiver's shared-with-me list
   if (upsertSharedWith(share, req.user.id, req.user.username, 'public')) {
-    await doc.save();
+    await saveShare(doc);
   }
 
   const owner = await User.findById(doc.userId).select('username');
@@ -338,7 +341,7 @@ export async function requestAccess(req, res) {
     return res.json({ status: 'pending' });
   }
   share.requests.push({ userId: req.user.id, username: req.user.username, requestedAt: new Date() });
-  await doc.save();
+  await saveShare(doc);
   res.json({ status: 'pending' });
 }
 
@@ -426,7 +429,7 @@ export async function updateShareSettings(req, res) {
     share.permission = permission;
   }
   if (allowClone !== undefined) share.allowClone = !!allowClone;
-  await doc.save();
+  await saveShare(doc);
   res.json(settingsPayload(doc));
 }
 
@@ -443,7 +446,7 @@ export async function addShareUser(req, res) {
   const share = normalizeShare(doc);
   upsertSharedWith(share, user._id, user.username, 'granted');
   share.requests = share.requests.filter(r => String(r.userId) !== String(user._id));
-  await doc.save();
+  await saveShare(doc);
   res.json(settingsPayload(doc));
 }
 
@@ -452,7 +455,7 @@ export async function removeShareUser(req, res) {
   if (!doc) return;
   const share = normalizeShare(doc);
   share.sharedWith = share.sharedWith.filter(e => String(e.userId) !== String(req.params.userId));
-  await doc.save();
+  await saveShare(doc);
   res.json(settingsPayload(doc));
 }
 
@@ -464,7 +467,7 @@ export async function approveRequest(req, res) {
   if (!request) return res.status(404).json({ error: 'Request not found' });
   upsertSharedWith(share, request.userId, request.username, 'approved');
   share.requests = share.requests.filter(r => String(r.userId) !== String(req.params.userId));
-  await doc.save();
+  await saveShare(doc);
   res.json(settingsPayload(doc));
 }
 
@@ -473,6 +476,6 @@ export async function denyRequest(req, res) {
   if (!doc) return;
   const share = normalizeShare(doc);
   share.requests = share.requests.filter(r => String(r.userId) !== String(req.params.userId));
-  await doc.save();
+  await saveShare(doc);
   res.json(settingsPayload(doc));
 }
