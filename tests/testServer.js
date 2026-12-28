@@ -30,7 +30,7 @@ export async function startServer({ port = 0 } = {}) {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(ai
         ? { choices: [{ message: { content: '{"answer":"42","solution":"Because."}' } }] }
-        : { secure_url: 'https://res.cloudinary.com/demo/image/upload/sample.jpg', result: 'ok' }));
+        : { secure_url: `https://res.cloudinary.com/demo/image/upload/v${uploads.length}/sample.jpg`, result: 'ok' }));
     });
   });
   await new Promise(r => fake.listen(0, '127.0.0.1', r));
@@ -40,7 +40,7 @@ export async function startServer({ port = 0 } = {}) {
     env: {
       SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
       NODE_ENV: 'test', PORT: String(port), MONGODB_URI: uri, CLIENT_ORIGIN: ORIGIN,
-      TOTP_ENC_KEY: randomBytes(32).toString('base64'), RP_ID: 'localhost', RP_ORIGIN: ORIGIN, TRUST_PROXY: '',
+      TOTP_ENC_KEY: randomBytes(32).toString('base64'), RP_ID: 'localhost', RP_ORIGIN: ORIGIN, TRUST_PROXY: 'true',
       CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'test', CLOUDINARY_API_SECRET: 'test', GROQ_API_KEY: 'test',
       CLOUDINARY_URL: `cloudinary://test:test@test?upload_prefix=${services}`, FAKE_SERVICES: services,
     },
@@ -80,11 +80,12 @@ export const totp = (secret, secondsAgo = 0) => generate({ secret, epoch: Math.f
 // One signed-in browser: keeps its cookies and returns { status, data }
 export function client(base) {
   const jar = new Map();
+  const address = `10.${[1, 2, 3].map(() => Math.floor(Math.random() * 256)).join('.')}`; // its own share of the request limits, apart from the app under test
   const call = async (method, path, body, headers = {}) => {
     const res = await fetch(base + path, {
       method,
       headers: {
-        'Content-Type': 'application/json', Origin: ORIGIN,
+        'Content-Type': 'application/json', Origin: ORIGIN, 'X-Forwarded-For': address,
         Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),

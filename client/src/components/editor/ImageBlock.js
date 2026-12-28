@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core';
+import { imageUrl } from '../../offline/store.js';
 
 const TRASH_ICON = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>`;
 
@@ -38,7 +39,7 @@ export const ImageBlock = Node.create({
       dom.style.width = currentNode.attrs.width || '100%';
 
       const img = document.createElement('img');
-      img.src = currentNode.attrs.src;
+      img.src = imageUrl(currentNode.attrs.src);
       img.alt = currentNode.attrs.alt;
       img.draggable = false;
       img.style.cssText = 'width:100%;border-radius:6px;display:block;';
@@ -100,9 +101,9 @@ export const ImageBlock = Node.create({
         dom,
         update(updated) {
           if (updated.type.name !== 'imageBlock') return false;
+          if (currentNode.attrs.src !== updated.attrs.src) img.src = imageUrl(updated.attrs.src);
           currentNode = updated;
           dom.style.width = updated.attrs.width || '100%';
-          if (img.src !== updated.attrs.src) img.src = updated.attrs.src;
           return true;
         },
         ignoreMutation: () => true,

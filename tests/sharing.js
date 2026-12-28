@@ -7,7 +7,7 @@ import { doc, register } from './testServer.js';
 const ok = res => { assert.ok(res.status < 300, JSON.stringify(res.data)); return res.data; };
 
 // `ctx()` as in media.js. `site`: the website address that share links must carry.
-export const sharingTests = (ctx, { phone = false, site } = {}) => describe('sharing', () => {
+export const sharingTests = (ctx, { phone = false, app = false, site } = {}) => describe('sharing', () => {
   let friend;
   before(async () => { friend = await register(ctx().server, 'friendPerson'); });
   const until = async (check, what) => {
@@ -163,7 +163,8 @@ export const sharingTests = (ctx, { phone = false, site } = {}) => describe('sha
     await page.getByText('Nothing was changed').waitFor();
     assert.equal(await button('PRIVATE').getAttribute('aria-pressed'), 'true');
     await go('/shared');
-    await page.getByText('Could not load what is shared with you').waitFor();
+    // The apps show the list as it was the last time
+    await (app ? page.getByText('Shared with me') : page.getByText('Could not load what is shared with you')).waitFor();
     assert.equal(await page.getByText('Nothing shared with you yet').count(), 0);
     await go(`/shared/note/${id}`);
     await page.getByText('Could not open this').waitFor();

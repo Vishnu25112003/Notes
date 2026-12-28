@@ -1,14 +1,15 @@
 import Drawing from '../models/Drawing.js';
 import Page from '../models/Page.js';
 import cloudinary from '../lib/cloudinary.js';
+import { createOnce, rememberDeleted } from '../lib/syncable.js';
 
 export async function createDrawing(req, res) {
-  const { pageId, sceneData } = req.body;
+  const { _id, pageId, sceneData } = req.body;
   if (pageId) {
     const page = await Page.findOne({ _id: pageId, userId: req.user.id }).select('_id');
     if (!page) return res.status(404).json({ error: 'Page not found' });
   }
-  const drawing = await Drawing.create({
+  const drawing = await createOnce(Drawing, _id, {
     userId: req.user.id,
     pageId: pageId || null,
     sceneData: sceneData || {},
@@ -55,6 +56,7 @@ export async function exportDrawing(req, res) {
 }
 
 export async function deleteDrawing(req, res) {
+  await rememberDeleted(req.user.id, 'drawings', [req.params.id]);
   const drawing = await Drawing.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
   if (drawing?.exportUrl) {
     // exportUrl looks like .../upload/v123/notes-drawings/<id>.png — recover the public_id

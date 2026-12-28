@@ -27,8 +27,8 @@ export default function ExportModal({ title, content, onClose }) {
     try {
       await fmt.run(title, content);
       setStatus({ ok: true, text: `${fmt.label} EXPORTED` });
-    } catch {
-      setStatus({ ok: false, text: `${fmt.label} EXPORT FAILED` });
+    } catch (e) {
+      setStatus({ ok: false, text: /^PICTURES/.test(e?.message) ? e.message : `${fmt.label} EXPORT FAILED` });
     } finally {
       setBusy(null);
     }

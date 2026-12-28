@@ -2,14 +2,16 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { adb, openAndroid, registerSignOutSignIn, signIn } from './apps.js';
+import { startConnection } from './connection.js';
 import { mediaTests } from './media.js';
 import { notesTests } from './notes.js';
+import { offlineTests } from './offline.js';
 import { sharingTests } from './sharing.js';
 import { doc, register, startServer } from './testServer.js';
 
 // Needs a running emulator or a phone with USB debugging, `adb start-server`, and the test app: ./build-android.sh
 const HOME = 'https://localhost';
-let server, user, app, page, device, note, section, sub;
+let link, server, user, app, page, device, note, section, sub;
 const sh = cmd => adb('shell', cmd);
 const back = async () => { await sh('input keyevent 4'); await page.waitForTimeout(500); };
 const until = async (check, what) => {
@@ -28,7 +30,7 @@ async function brightness(share) {
 }
 const restart = async () => {
   await app.close();
-  app = await openAndroid(server.port, { install: false });
+  app = await openAndroid(link.port, { install: false });
   ({ page, device } = app);
 };
 
@@ -38,7 +40,8 @@ before(async () => {
   note = (await user.post('/notes', { title: 'Phone note', content: doc(...Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`)) })).data;
   section = (await user.post('/sections', { title: 'Book' })).data;
   sub = (await user.post('/pages', { sectionId: section._id, title: 'A page with quite a long name', parentId: null })).data;
-  app = await openAndroid(server.port);
+  link = await startConnection(server.port);
+  app = await openAndroid(link.port);
   ({ page, device } = app);
 });
 after(async () => {
@@ -47,6 +50,7 @@ after(async () => {
     await sh('cmd connectivity airplane-mode disable; wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1');
     await app.close();
   }
+  link?.stop();
   await server?.stop();
 });
 
@@ -68,9 +72,10 @@ test('signs in with a code, and stays signed in after a restart', async () => {
   await restart();
   await page.getByText('Simple Mode').waitFor();
 });
-notesTests(() => ({ page, home: HOME, user }), { phone: true });
-mediaTests(() => ({ page, home: HOME, user, server }), { phone: true });
-sharingTests(() => ({ page, home: HOME, user, server }), { phone: true, site: 'http://localhost:5000' });
+notesTests(() => ({ page, home: HOME, user }), { phone: true, app: true });
+mediaTests(() => ({ page, home: HOME, user, server }), { phone: true, app: true });
+sharingTests(() => ({ page, home: HOME, user, server }), { phone: true, app: true, site: 'http://localhost:5000' });
+offlineTests(() => ({ page, home: HOME, user, server, link, reopen: restart }), { phone: true });
 test('typing and leaving the app at once keeps the text', async () => {
   const n = (await user.post('/notes', { title: 'Closing', content: doc('start') })).data;
   await page.goto(`${HOME}/simple/${n._id}`);
@@ -149,15 +154,26 @@ test('nothing is cut off on a small phone, a large phone and a tablet', async ()
   await sh('wm size reset; wm density reset');
   assert.deepEqual(bad, []);
 });
-test('opens with the right fonts in airplane mode', async () => {
+test('airplane mode: opens with the right fonts, keeps what is written, and sends it afterwards', async () => {
+  const n = (await user.post('/notes', { title: 'Plane', content: doc('start') })).data;
+  await page.goto(`${HOME}/simple/${n._id}`);
+  await page.locator('.tiptap', { hasText: 'start' }).waitFor();
   await sh('cmd connectivity airplane-mode enable');
+  link.mode = 'down'; // the USB connection of the tests goes on in airplane mode
+  await page.locator('.tiptap').click();
+  await page.keyboard.insertText('in the air ');
+  await page.getByText('1 CHANGE WAITING').waitFor();
   await restart();
   await page.getByText(/Notespace/).first().waitFor();
   assert.ok(await page.evaluate(async () => {
     await document.fonts.ready;
     return [...document.fonts].some(x => x.family.includes('Space Grotesk') && x.status === 'loaded');
   }));
+  await page.goto(`${HOME}/simple/${n._id}`);
+  await page.locator('.tiptap', { hasText: 'in the air' }).waitFor();
+  link.mode = 'up';
   await sh('cmd connectivity airplane-mode disable');
+  await until(async () => /in the air/.test((await user.get(`/notes/${n._id}`)).data.searchText), 'It was not sent after landing');
 });
 test('locks with the phone\'s own PIN after a restart, and cancelling keeps it locked', async () => {
   await sh('locksettings set-pin 1234');

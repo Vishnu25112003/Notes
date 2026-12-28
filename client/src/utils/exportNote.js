@@ -7,6 +7,7 @@ import TurndownService from 'turndown';
 import { ImageBlock } from '../components/editor/ImageBlock.js';
 import { saveFile } from '../lib/files.js';
 import { DrawingBlock } from '../components/editor/DrawingBlock.js';
+import { imageUrl, isWaiting, publicUrl } from '../offline/store.js';
 
 const EXTENSIONS = [StarterKit, Underline, TextStyle, Color, ImageBlock, DrawingBlock];
 
@@ -30,8 +31,16 @@ export function noteToHTML(content) {
       div.remove();
     }
   });
-  doc.querySelectorAll('img').forEach(img => { img.style.maxWidth = '100%'; });
+  doc.querySelectorAll('img').forEach(img => { img.style.maxWidth = '100%'; img.src = publicUrl(img.getAttribute('src')); });
   return doc.body.innerHTML;
+}
+
+// DOC and Markdown files point to the pictures on the internet
+function needsOnlineImages(html) {
+  if ([...new DOMParser().parseFromString(html, 'text/html').images].some(img => isWaiting(img.getAttribute('src')))) {
+    throw new Error('PICTURES NOT UPLOADED YET: CONNECT TO THE INTERNET, OR USE PDF');
+  }
+  return html;
 }
 
 export function noteToText(title, content) {
@@ -46,7 +55,7 @@ export function noteToText(title, content) {
 }
 
 export function noteToMarkdown(title, content) {
-  const html = noteToHTML(content);
+  const html = needsOnlineImages(noteToHTML(content));
   const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
   const md = turndown.turndown(html);
   return `# ${title || 'Untitled'}\n\n${md}\n`;
@@ -98,7 +107,7 @@ async function sizeImagesForWord(html) {
   await Promise.all([...doc.images].map(async img => {
     const width = 6 * (parseFloat(img.style.width) || 100);
     const picture = new Image();
-    picture.src = img.src;
+    picture.src = imageUrl(img.src);
     try { await picture.decode(); } catch { return; } // can't be loaded: Word shows an empty frame anyway
     const scale = Math.min(width / picture.naturalWidth, 900 / picture.naturalHeight);
     img.width = Math.round(picture.naturalWidth * scale);
@@ -110,7 +119,7 @@ async function sizeImagesForWord(html) {
 
 // Word opens HTML saved with a .doc extension and preserves formatting/images
 export async function exportDoc(title, content) {
-  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">${await sizeImagesForWord(buildDocument(title, content))}</html>`;
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">${await sizeImagesForWord(needsOnlineImages(buildDocument(title, content)))}</html>`;
   return saveFile(new Blob(['﻿', html], { type: 'application/msword' }), `${safeFilename(title)}.doc`);
 }
 
@@ -119,6 +128,7 @@ export async function exportPdf(title, content) {
   const el = document.createElement('div');
   el.className = 'note-pdf';
   el.innerHTML = `${buildDocument(title, content)}<style>${PDF_STYLES}</style>`;
+  el.querySelectorAll('img').forEach(img => { img.src = imageUrl(img.getAttribute('src')); });
   const container = document.createElement('div');
   container.style.cssText = 'position:absolute;left:-9999px;top:0;width:720px;background:#fff;padding:8px;';
   container.appendChild(el);

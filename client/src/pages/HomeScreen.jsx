@@ -6,6 +6,9 @@ import DevicesModal from '../components/common/DevicesModal.jsx';
 import ThemeToggle from '../components/common/ThemeToggle.jsx';
 import { isApp } from '../lib/platform.js';
 import { lockStatus } from '../lib/lock.js';
+import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
+import { SyncLine } from '../components/common/SyncStatus.jsx';
+import { useSyncState } from '../offline/sync.js';
 
 const GRID_BG = {
   backgroundColor: 'var(--bg)',
@@ -51,6 +54,8 @@ export default function HomeScreen() {
   const { username, logout } = useAuth();
   const [showDeviceModal, setShowDeviceModal] = useState(false);
   const [pendingRequests, setPendingRequests] = useState(0);
+  const { waiting } = useSyncState();
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   useEffect(() => {
     getPendingRequestCount().then(r => setPendingRequests(r.count)).catch(() => {});
@@ -85,7 +90,7 @@ export default function HomeScreen() {
           </button>
           <ThemeToggle />
           <button
-            onClick={logout}
+            onClick={() => (waiting ? setConfirmSignOut(true) : logout())}
             style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}
           >
             Sign out
@@ -214,6 +219,16 @@ export default function HomeScreen() {
         </div>
       </div>
 
+      {isApp && <SyncLine />}
+      {confirmSignOut && (
+        <ConfirmDialog
+          title="Changes not sent yet"
+          message={`${waiting} change${waiting === 1 ? '' : 's'} on this device did not reach the server yet. Signing out deletes ${waiting === 1 ? 'it' : 'them'} for good. Connect to the internet first to keep ${waiting === 1 ? 'it' : 'them'}.`}
+          danger
+          onConfirm={() => { setConfirmSignOut(false); logout(); }}
+          onCancel={() => setConfirmSignOut(false)}
+        />
+      )}
       {showDeviceModal && <DevicesModal onClose={() => setShowDeviceModal(false)} />}
     </div>
   );

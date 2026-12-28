@@ -11,6 +11,7 @@ import { doc, register, startServer } from './testServer.js';
 
 // Needs the built app pages first: npm run build:app --prefix client
 let server, user, app, page, note, section;
+const until = async (check, what) => { for (let i = 0; i < 100; i++) { if (await check()) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(what); };
 const reopen = async () => {
   await app.close({ keepProfile: true });
   app = await openWindows(`http://localhost:${server.port}`, { profile: app.profile });
@@ -51,8 +52,9 @@ test('signs in with a code; the page never sees the cookie; the sign-in survives
   await reopen();
   await page.getByText('Simple Mode').waitFor();
 });
-notesTests(() => ({ page, home: app.home, user }));
+notesTests(() => ({ page, home: app.home, user }), { app: true });
 mediaTests(() => ({ page, home: app.home, user, server }), {
+  app: true,
   exported: async press => {
     const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), press()]);
     return { name: file.suggestedFilename(), body: await readFile(await file.path()) };
@@ -64,13 +66,13 @@ test('typing and closing the window at once keeps the text', async () => {
   await page.locator('.tiptap').click();
   await page.keyboard.insertText('unsaved ');
   await reopen();
-  assert.match((await user.get(`/notes/${n._id}`)).data.searchText, /unsaved/);
+  await until(async () => /unsaved/.test((await user.get(`/notes/${n._id}`)).data.searchText), 'The text was lost');
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('app://notespace/');
   await page.getByText('Simple Mode').waitFor();
 });
 // The built pages carry the live address in share links; a click on a link of the server in use opens in the app
-sharingTests(() => ({ page, home: app.home, user, server }), { site: 'https://psnnotes.vercel.app' });
+sharingTests(() => ({ page, home: app.home, user, server }), { app: true, site: 'https://psnnotes.vercel.app' });
 test('a share link clicked in a note opens inside the app, after the note is saved', async () => {
   const target = (await user.post('/notes', { title: 'Link target', content: doc('found me') })).data;
   const href = `http://localhost:${server.port}/shared/note/${target._id}`;
@@ -79,7 +81,7 @@ test('a share link clicked in a note opens inside the app, after the note is sav
   await page.getByPlaceholder('Title').fill('Saved first');
   await page.evaluate(url => { window.open(url); }, href);
   await page.locator('.tiptap', { hasText: 'found me' }).waitFor(); // the owner's link goes to the note itself
-  assert.equal((await user.get(`/notes/${n._id}`)).data.title, 'Saved first');
+  await until(async () => (await user.get(`/notes/${n._id}`)).data.title === 'Saved first', 'The title was lost');
 });
 test('drawing and closing the window at once keeps the drawing', async () => {
   const d = (await user.post('/drawings', {})).data;
@@ -92,8 +94,8 @@ test('drawing and closing the window at once keeps the drawing', async () => {
   await page.mouse.move(300, 300); await page.mouse.down(); await page.mouse.move(400, 400, { steps: 3 }); await page.mouse.up();
   await page.locator('.excalidraw .undo-button-container button:not([disabled])').first().waitFor(); // something is drawn
   await reopen();
-  assert.equal((await user.get(`/drawings/${d._id}`)).data.sceneData.elements.length, 1);
-  assert.ok((await user.get(`/notes/${n._id}`)).data.content.content[0].attrs.exportUrl, 'The note has no preview');
+  await until(async () => (await user.get(`/drawings/${d._id}`)).data.sceneData?.elements?.length === 1, 'The drawing was lost');
+  await until(async () => (await user.get(`/notes/${n._id}`)).data.content.content[0].attrs.exportUrl, 'The note has no preview');
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 test('the theme is remembered after a restart', async () => {

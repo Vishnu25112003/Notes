@@ -131,6 +131,78 @@ describe('sections and pages', () => {
   });
 });
 
+describe('sync for the apps', () => {
+  const id = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const sync = async (since = 0, who = ann) => ok(await who.get(`/sync?since=${since}`));
+  const versionOf = (list, _id) => list.find(x => x[0] === _id)?.[1];
+
+  test('sending the same new note twice makes one; a taken, invalid or deleted ID is refused', async () => {
+    const _id = id();
+    ok(await ann.post('/notes', { _id, title: 'Once' }), 201);
+    ok(await ann.put(`/notes/${_id}`, { title: 'Edited since' }));
+    assert.equal(ok(await ann.post('/notes', { _id, title: 'Once' }), 201).title, 'Edited since');
+    assert.equal(ok(await ann.get('/notes')).filter(n => n._id === _id).length, 1);
+    ok(await eve.post('/notes', { _id, title: 'Mine now' }), 409);
+    for (const bad of ['short', { $ne: null }, 5]) ok(await ann.post('/notes', { _id: bad }), 400);
+    ok(await ann.delete(`/notes/${_id}`));
+    ok(await ann.post('/notes', { _id, title: 'Back from the dead' }), 410);
+  });
+  test('every kind of change raises the version; opening and sharing do not', async () => {
+    const s = ok(await ann.post('/sections', { title: 'Versions' }), 201);
+    const [a, b] = [ok(await ann.post('/pages', { sectionId: s._id, title: 'A' }), 201), ok(await ann.post('/pages', { sectionId: s._id, title: 'B' }), 201)];
+    const v = async (kind, _id) => versionOf((await sync()).changed[kind], _id);
+    assert.equal(await v('pages', a._id), 1);
+    ok(await ann.put(`/pages/${a._id}`, { content: doc('x') }));
+    assert.equal(await v('pages', a._id), 2);
+    ok(await ann.patch(`/sections/${s._id}/pages/reorder`, { parentId: null, orderedIds: [b._id, a._id] }));
+    assert.equal(await v('pages', a._id), 3);
+    ok(await ann.put(`/share/page/${a._id}/settings`, { visibility: 'public', permission: 'edit' }));
+    ok(await ann.get(`/pages/${a._id}`));
+    assert.equal(await v('pages', a._id), 3);
+    ok(await eve.put(`/share/page/${a._id}/content`, { title: 'Edited by eve' }));
+    assert.equal(await v('pages', a._id), 4);
+    ok(await ann.put(`/sections/${s._id}`, { title: 'V2' }));
+    assert.equal(await v('sections', s._id), 2);
+  });
+  test('only what changed since the last time comes back, deletions with all sub-pages and drawings', async () => {
+    const s = ok(await ann.post('/sections', { title: 'Feed' }), 201);
+    const top = ok(await ann.post('/pages', { sectionId: s._id, title: 'Top' }), 201);
+    const under = ok(await ann.post('/pages', { sectionId: s._id, title: 'Under', parentId: top._id }), 201);
+    const d = ok(await ann.post('/drawings', { pageId: under._id }), 201);
+    // Everything so far moves an hour back, except one note that is changed now
+    const past = { $set: { changedAt: new Date(Date.now() - 3600_000) } };
+    for (const c of ['simplenotes', 'sections', 'pages', 'drawings']) await server.db.collection(c).updateMany({}, past);
+    const { cursor } = await sync();
+    const n = ok(await ann.post('/notes', { title: 'New one' }), 201);
+    const now = await sync(cursor);
+    assert.deepEqual(now.changed, { notes: [[n._id, 1]], sections: [], pages: [], drawings: [] });
+    ok(await ann.delete(`/pages/${top._id}`));
+    const { deleted } = await sync(cursor);
+    for (const p of [top, under]) assert.ok(deleted.pages.includes(p._id));
+    assert.ok(deleted.drawings.includes(d._id));
+    ok(await ann.post('/pages', { sectionId: s._id, title: 'Orphan', parentId: top._id }), 404);
+    ok(await ann.delete(`/sections/${s._id}`));
+    assert.ok((await sync(cursor)).deleted.sections.includes(s._id));
+  });
+  test('nobody gets another person\'s documents, and who has access is not sent', async () => {
+    const n = ok(await ann.post('/notes', { title: 'Only mine', content: doc('text') }), 201);
+    assert.equal(versionOf((await sync(0, eve)).changed.notes, n._id), undefined);
+    assert.deepEqual(ok(await eve.post('/sync/docs', { kind: 'notes', ids: [n._id] })), []);
+    const [mine] = ok(await ann.post('/sync/docs', { kind: 'notes', ids: [n._id] }));
+    assert.deepEqual(mine.content, doc('text'));
+    assert.equal(mine.share, undefined);
+    for (const body of [{ kind: 'users', ids: [n._id] }, { kind: 'notes', ids: [{ $ne: 1 }] }, { kind: 'notes', ids: 'x' }]) ok(await ann.post('/sync/docs', body), 400);
+    ok(await client(server.base).get('/sync'), 401);
+  });
+  test('documents from before versions existed are sent once, and count from there', async () => {
+    const n = ok(await ann.post('/notes', { title: 'Old' }), 201);
+    await server.db.collection('simplenotes').updateOne({ title: 'Old' }, { $unset: { version: '', changedAt: '' } });
+    assert.equal(versionOf((await sync()).changed.notes, n._id), 0);
+    ok(await ann.put(`/notes/${n._id}`, { title: 'Old, edited' }));
+    assert.equal(versionOf((await sync(Date.now() - 5000)).changed.notes, n._id), 1);
+  });
+});
+
 describe('drawings, search and AI', () => {
   test('drawing saves its scene and stays private', async () => {
     const d = ok(await ann.post('/drawings', {}), 201);

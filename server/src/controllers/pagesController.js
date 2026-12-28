@@ -2,6 +2,7 @@ import Page from '../models/Page.js';
 import Section from '../models/Section.js';
 import Drawing from '../models/Drawing.js';
 import { flattenTipTap } from '../lib/flattenTipTap.js';
+import { changed, createOnce, rememberDeleted } from '../lib/syncable.js';
 
 export async function getPageTree(req, res) {
   const pages = await Page.find({ sectionId: req.params.id, userId: req.user.id }).sort({ order: 1 }).select('-content -searchText');
@@ -9,12 +10,14 @@ export async function getPageTree(req, res) {
 }
 
 export async function createPage(req, res) {
-  const { sectionId, parentId, title } = req.body;
+  const { _id, sectionId, parentId, title } = req.body;
   const section = await Section.findOne({ _id: sectionId, userId: req.user.id }).select('_id');
   if (!section) return res.status(404).json({ error: 'Section not found' });
+  // The parent may have been deleted meanwhile on another device; a page under it could never be reached
+  if (parentId && !await Page.exists({ _id: parentId, sectionId, userId: req.user.id })) return res.status(404).json({ error: 'Parent page not found' });
 
   const siblingsCount = await Page.countDocuments({ sectionId, parentId: parentId || null, userId: req.user.id });
-  const page = await Page.create({
+  const page = await createOnce(Page, _id, {
     userId: req.user.id,
     sectionId,
     parentId: parentId || null,
@@ -47,15 +50,21 @@ export async function updatePage(req, res) {
   res.json(page);
 }
 
-async function cascadeDeletePage(pageId, userId) {
-  const children = await Page.find({ parentId: pageId, userId }).select('_id');
-  for (const child of children) await cascadeDeletePage(child._id, userId);
-  await Drawing.deleteMany({ pageId, userId });
-  await Page.findOneAndDelete({ _id: pageId, userId });
+export async function deletePages(ids, userId) {
+  const drawings = await Drawing.find({ pageId: { $in: ids }, userId }).select('_id');
+  await rememberDeleted(userId, 'pages', ids);
+  await rememberDeleted(userId, 'drawings', drawings.map(d => d._id));
+  await Drawing.deleteMany({ pageId: { $in: ids }, userId });
+  await Page.deleteMany({ _id: { $in: ids }, userId });
 }
 
 export async function deletePage(req, res) {
-  await cascadeDeletePage(req.params.id, req.user.id);
+  const ids = [req.params.id];
+  for (let level = ids; level.length;) {
+    level = (await Page.find({ parentId: { $in: level }, userId: req.user.id }).select('_id')).map(p => p._id);
+    ids.push(...level);
+  }
+  await deletePages(ids, req.user.id);
   res.json({ ok: true });
 }
 
@@ -95,7 +104,7 @@ export async function reorderPages(req, res) {
   await Page.bulkWrite(finalOrder.map((id, index) => ({
     updateOne: {
       filter: { _id: id, userId: req.user.id },
-      update: { $set: { order: index } },
+      update: changed({ $set: { order: index } }),
       timestamps: false,
     },
   })));

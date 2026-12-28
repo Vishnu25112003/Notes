@@ -14,6 +14,7 @@ import drawingsRouter from './routes/drawings.js';
 import uploadRouter from './routes/upload.js';
 import searchRouter from './routes/search.js';
 import shareRouter from './routes/share.js';
+import syncRouter from './routes/sync.js';
 import solveRouter from './routes/solve.js';
 import authRouter from './routes/auth.js';
 import vaultRouter from './routes/vault.js';
@@ -65,6 +66,7 @@ app.use('/api/pages',    requireAuth, pagesRouter);
 app.use('/api/drawings', requireAuth, drawingsRouter);
 app.use('/api/upload',   requireAuth, uploadRouter);
 app.use('/api/search',   requireAuth, searchRouter);
+app.use('/api/sync',     requireAuth, syncRouter);
 app.use('/api/share',    requireAuth, shareRouter);
 app.use('/api/solve',    requireAuth, solveRouter);
 // Vault responses carry key material and ciphertext; never let a browser or proxy cache them

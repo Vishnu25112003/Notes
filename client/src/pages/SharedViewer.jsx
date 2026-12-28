@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { resolveShared, saveShared, requestAccess, cloneShared, createSharedSectionPage } from '../api/share.js';
+import { openShared, resolveShared, saveShared, requestAccess, cloneShared, createSharedSectionPage } from '../api/share.js';
 import Editor from '../components/editor/Editor.jsx';
 import Loader from '../components/common/Loader.jsx';
 import SaveStatus from '../components/common/SaveStatus.jsx';
@@ -67,7 +67,7 @@ export default function SharedViewer() {
   contentRef.current = content;
 
   const load = () => {
-    resolveShared(type, id)
+    openShared(type, id)
       .then(res => {
         if (res.status === 'owner') {
           const { native } = res;

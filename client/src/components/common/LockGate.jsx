@@ -46,7 +46,7 @@ function LockScreen({ lock, onChange }) {
       <div style={{ width: '100%', maxWidth: 420, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 16, padding: '40px 32px' }}>
         <h1 id="lock-title" style={{ fontSize: 22, fontWeight: 700, color: 'var(--text)', margin: '0 0 6px' }}>Notespace is locked</h1>
         <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: '0 0 20px' }}>
-          {forgot ? 'Sign out on this PC, then sign in again with your authenticator code and set a new PIN. Notes saved online stay safe.' : usesPin ? 'Enter your 6-digit PIN' : "Use your fingerprint or your phone's PIN"}
+          {forgot ? 'Sign out on this PC, then sign in again with your authenticator code and set a new PIN. Your notes stay safe, also those not sent yet.' : usesPin ? 'Enter your 6-digit PIN' : "Use your fingerprint or your phone's PIN"}
         </p>
         {usesPin && !forgot && (
           <CodeInput label="PIN" secret autoFocus value={pin} disabled={busy || wait > 0} onChange={v => { setPin(v); if (v.length === 6) tryUnlock(v); }} />

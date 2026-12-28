@@ -2,7 +2,7 @@
 
 Turn the Notespace website into an Android app and a Windows app with the **same design and every feature**, working online and offline.
 
-**Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for your OK to deploy the server change. Phase 4 is done. Phases 5 and 6 pass on real Windows and the Android emulator; the few checks left need a phone or the deploy.
+**Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for your OK to deploy the server change. Phase 4 is done. Phases 5, 6 and 7 pass on real Windows and the Android emulator; the few checks left need a phone or the deploy.
 **Branch:** `app`. New here? Read `HANDOFF.md` first. The live website and server stay untouched until you approve a deploy.
 **Owner's decisions, 28 December 2026:** work is backed up on `app` only. Do not merge it into `main` and do not deploy. The real-Windows checks were done the same day.
 
@@ -27,7 +27,7 @@ Marks: `[ ]` to do · `[x]` done and checked · `[!]` blocked (reason written be
 | 4 | Simple notes and Section books (online) | **Done** |
 | 5 | Images, drawing, AI, search, export (online) | Built; 2 checks left: see Test gate 5 |
 | 6 | Sharing | Built; opening links from other apps waits for the deploy |
-| 7 | Offline storage and sync | To do |
+| 7 | Offline storage and sync | Built; waits for the database backup and the deploy. Give it to the team only after Phase 8 |
 | 8 | Git-style conflicts | To do |
 | 9 | Vault with fingerprint fix | To do |
 | 10 | Full test and team release | To do |
@@ -192,24 +192,24 @@ Simple notes are single pages. Sections work like a book: section, pages, sub-pa
 
 ## Phase 7: Offline storage and sync
 
-- [ ] Save notes, sections, pages, drawings and images on the device
-- [ ] The app opens from the device at once, without waiting for the server
-- [ ] A waiting list for offline changes, sent in order when internet returns
-- [ ] Server: a version number on every note and page, and a "what changed since last time" request
-- [ ] Server: remember deletions, so other devices remove them too
-- [ ] Safe retry: a repeated send never makes a duplicate
-- [ ] Offline search
-- [ ] Offline bar, waiting-changes count, last sync time, Sync now button
-- [ ] Signing out with unsent changes gives a warning, then clears this device's data
-- [ ] Two accounts on one device never see each other's notes
+- [x] Save notes, sections, pages, drawings and images on the device
+- [x] The app opens from the device at once, without waiting for the server
+- [x] A waiting list for offline changes, sent in order when internet returns
+- [x] Server: a version number on every note and page, and a "what changed since last time" request
+- [x] Server: remember deletions, so other devices remove them too
+- [x] Safe retry: a repeated send never makes a duplicate
+- [x] Offline search
+- [x] Offline bar, waiting-changes count, last sync time, Sync now button
+- [x] Signing out with unsent changes gives a warning, then clears this device's data
+- [x] Two accounts on one device never see each other's notes
 
 **Test gate 7**
-- [ ] In airplane mode: create, edit, reorder, delete, draw and add an image; restart the app; all still there
-- [ ] Back online: everything reaches the server once, in the right order
-- [ ] Internet cut in the middle of a sync: no loss and no duplicates
-- [ ] A change on Windows appears on Android, and the other way round
-- [ ] Session expired while offline: changes are kept and sent after signing in
-- [ ] **Backup of the live database, your OK, then deploy the server change**
+- [x] In airplane mode: create, edit, reorder, delete, draw and add an image; restart the app; all still there
+- [x] Back online: everything reaches the server once, in the right order
+- [x] Internet cut in the middle of a sync: no loss and no duplicates
+- [x] A change on Windows appears on Android, and the other way round
+- [x] Session expired while offline: changes are kept and sent after signing in
+- [ ] **Backup of the live database, your OK, then deploy the server change.** Deploy the server before giving anyone an app with Phase 7: against the old server it shows NOT SYNCED and sends nothing
 
 ## Phase 8: Git-style conflicts
 

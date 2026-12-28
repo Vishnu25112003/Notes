@@ -42,13 +42,16 @@ export default function EditorToolbar({ editor, pageId, onOpenDrawing, allowDraw
     </button>
   );
 
+  // The cursor goes below the new block; staying on it, the next picture, drawing or letter would replace it
+  const insertBlock = block => editor.chain().focus().insertContent(block).createParagraphNear().run();
+
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     setUploading(true);
     try {
-      const url = await uploadImage(file);
-      editor.chain().focus().insertContent({ type: 'imageBlock', attrs: { src: url, alt: file.name } }).run();
+      const url = await uploadImage(file, { shared: !allowDrawings });
+      insertBlock({ type: 'imageBlock', attrs: { src: url, alt: file.name } });
     } catch (err) {
       alert(isOffline(err) ? 'No internet connection. The image was not added.' : `Image upload failed: ${err}`);
     } finally { setUploading(false); }
@@ -58,7 +61,7 @@ export default function EditorToolbar({ editor, pageId, onOpenDrawing, allowDraw
   const handleInsertDrawing = async () => {
     try {
       const drawing = await createDrawing({ pageId: pageId || null, sceneData: {} });
-      editor.chain().focus().insertContent({ type: 'drawingBlock', attrs: { drawingId: drawing._id, exportUrl: null } }).run();
+      insertBlock({ type: 'drawingBlock', attrs: { drawingId: drawing._id, exportUrl: null } });
       if (onOpenDrawing) onOpenDrawing(drawing._id);
     } catch (err) { alert(isOffline(err) ? 'No internet connection. The drawing was not created.' : 'Could not create drawing'); }
   };

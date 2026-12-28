@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useSynced } from '../offline/sync.js';
 import { getNotes, getNote, createNote, updateNote, deleteNote } from '../api/notes.js';
 import Loader from '../components/common/Loader.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
@@ -59,6 +60,7 @@ export default function SimpleList() {
     finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+  useSynced(load);
 
   const handleCreate = async () => {
     const note = await createNote({ title: 'Untitled', content: {} });

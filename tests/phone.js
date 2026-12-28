@@ -82,7 +82,7 @@ const exported = async (press, format) => {
   }
   assert.fail(`The share sheet did not open for ${format}`);
 };
-mediaTests(() => ({ page, home: HOME, user, server }), { phone: true, exported });
+mediaTests(() => ({ page, home: HOME, user, server }), { phone: true, app: true, exported });
 
 test('typing and leaving the app at once keeps the text', async () => {
   const n = (await user.post('/notes', { title: 'Closing', content: doc('start') })).data;
@@ -94,7 +94,7 @@ test('typing and leaving the app at once keeps the text', async () => {
   assert.match((await user.get(`/notes/${n._id}`)).data.searchText, /unsaved/);
 });
 
-sharingTests(() => ({ page, home: HOME, user, server }), { phone: true, site: 'http://localhost:5000' });
+sharingTests(() => ({ page, home: HOME, user, server }), { phone: true, app: true, site: 'http://localhost:5000' });
 
 test('a share link from another app opens the note, with the app open or closed', async () => {
   const n = (await user.post('/notes', { title: 'Linked', content: doc('found me') })).data;

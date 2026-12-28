@@ -8,7 +8,8 @@ const ok = res => { assert.ok(res.status < 300, JSON.stringify(res.data)); retur
 // `ctx()` gives { page, home, user }: a signed-in screen, and the same user's own connection to the server.
 // `phone`: a real Android screen. Requests go outside the page, so it cannot delay or block them; the page list is a
 // slide-in panel; and pages are reordered from the menu instead of by mouse.
-export function notesTests(ctx, { phone = false } = {}) {
+// `app`: a change is on the device first and reaches the server a moment later.
+export function notesTests(ctx, { phone = false, app = false } = {}) {
   const newNote = async (title, content = doc('start')) => ok(await ctx().user.post('/notes', { title, content }));
   const newPage = async (sectionId, title, parentId = null) => ok(await ctx().user.post('/pages', { sectionId, title, parentId }));
   const newSection = async title => ok(await ctx().user.post('/sections', { title }));
@@ -66,7 +67,8 @@ export function notesTests(ctx, { phone = false } = {}) {
     await page.getByRole('button', { name: 'NOTES' }).click();
     await page.getByText('Left quickly').click();
     await page.locator('.tiptap', { hasText: 'last words' }).waitFor();
-    assert.match(await textOf('notes', n._id), /start last words/);
+    if (app) await until(async () => /start last words/.test(await textOf('notes', n._id)), 'The last words were not sent');
+    else assert.match(await textOf('notes', n._id), /start last words/);
     await type(' and Back');
     await page.goBack();
     await until(async () => /and Back/.test(await textOf('notes', n._id)), 'Back lost the last words');
@@ -84,7 +86,7 @@ export function notesTests(ctx, { phone = false } = {}) {
     await openPage('Page A', a._id);
     await page.locator('.tiptap', { hasText: 'only in A' }).waitFor();
     await until(async () => (await textOf('pages', b._id)).trim() === 'only in B', 'Page B is wrong');
-    assert.equal((await textOf('pages', a._id)).trim(), 'only in A');
+    await until(async () => (await textOf('pages', a._id)).trim() === 'only in A', 'Page A is wrong');
   });
 
   test('a slow save cannot overwrite newer text', { skip: phone }, async () => {
@@ -103,8 +105,8 @@ export function notesTests(ctx, { phone = false } = {}) {
     await page.getByRole('button', { name: 'NOTES' }).click();
     await page.getByText('Slow', { exact: true }).click();
     await page.locator('.tiptap', { hasText: 'one two' }).waitFor();
-    await page.unroute('**/api/notes/*');
-    assert.match(await textOf('notes', n._id), /start one two/);
+    await page.unrouteAll({ behavior: 'wait' });
+    await until(async () => /start one two/.test(await textOf('notes', n._id)), 'The newer text is not on the server');
   });
 
   test('a failed save says so, keeps the text and saves by itself later', { skip: phone }, async () => {
@@ -113,10 +115,10 @@ export function notesTests(ctx, { phone = false } = {}) {
     await page.route('**/api/notes/*', route => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
     await page.goto(`${home}/simple/${n._id}`);
     await type(' kept');
-    await page.getByRole('alert').getByText('NOT SAVED').waitFor();
-    await page.unroute('**/api/notes/*');
+    await (app ? page.getByText('1 CHANGE WAITING') : page.getByRole('alert').getByText('NOT SAVED')).waitFor();
+    await page.unrouteAll({ behavior: 'wait' });
     await page.getByText(/^SAVED/).waitFor({ timeout: 15000 });
-    assert.match(await textOf('notes', n._id), /start kept/);
+    await until(async () => /start kept/.test(await textOf('notes', n._id)), 'It was not saved later');
   });
 
   test('simple notes: create, format, rename and delete', async () => {
@@ -148,7 +150,7 @@ export function notesTests(ctx, { phone = false } = {}) {
     await menu('Renamed', 'Delete');
     await page.getByRole('button', { name: 'CONFIRM' }).click();
     await page.getByText('Renamed', { exact: true }).waitFor({ state: 'detached' });
-    assert.equal((await user.get(`/notes/${id}`)).status, 404);
+    await until(async () => (await user.get(`/notes/${id}`)).status === 404, 'The note was not deleted');
   });
 
   test('sections and pages: create, sub-page, rename, reorder, drag, hide the list and delete', async () => {
@@ -168,6 +170,7 @@ export function notesTests(ctx, { phone = false } = {}) {
     await menu('One', 'New sub-page');
     await create('Inside');
     await page.getByText('PAGE · DEPTH 1').waitFor();
+    await until(async () => (await pages()).length === 4, 'Not every page was saved');
     const one = (await pages()).find(p => p.title === 'One');
     assert.equal(await order(one._id), 'Inside');
     await menu('Two', 'Rename');

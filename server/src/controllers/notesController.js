@@ -1,5 +1,6 @@
 import SimpleNote from '../models/SimpleNote.js';
 import { flattenTipTap } from '../lib/flattenTipTap.js';
+import { createOnce, rememberDeleted } from '../lib/syncable.js';
 
 export async function listNotes(req, res) {
   const notes = await SimpleNote.find({ userId: req.user.id })
@@ -9,8 +10,8 @@ export async function listNotes(req, res) {
 }
 
 export async function createNote(req, res) {
-  const { title, content } = req.body;
-  const note = await SimpleNote.create({
+  const { _id, title, content } = req.body;
+  const note = await createOnce(SimpleNote, _id, {
     userId: req.user.id,
     title: title || 'Untitled',
     content: content || {},
@@ -44,6 +45,7 @@ export async function updateNote(req, res) {
 }
 
 export async function deleteNote(req, res) {
+  await rememberDeleted(req.user.id, 'notes', [req.params.id]);
   await SimpleNote.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
   res.json({ ok: true });
 }

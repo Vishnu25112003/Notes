@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { syncable } from '../lib/syncable.js';
 import { shareSchema } from './shareSchema.js';
 
 const sectionSchema = new mongoose.Schema(
@@ -12,5 +13,6 @@ const sectionSchema = new mongoose.Schema(
 
 sectionSchema.index({ userId: 1, updatedAt: -1 });
 sectionSchema.index({ 'share.sharedWith.userId': 1 });
+sectionSchema.plugin(syncable);
 
 export default mongoose.model('Section', sectionSchema);

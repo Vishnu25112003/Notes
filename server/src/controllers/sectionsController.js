@@ -1,6 +1,7 @@
 import Section from '../models/Section.js';
 import Page from '../models/Page.js';
-import Drawing from '../models/Drawing.js';
+import { createOnce, rememberDeleted } from '../lib/syncable.js';
+import { deletePages } from './pagesController.js';
 
 export async function listSections(req, res) {
   const sections = await Section.find({ userId: req.user.id }).sort({ updatedAt: -1 });
@@ -8,8 +9,8 @@ export async function listSections(req, res) {
 }
 
 export async function createSection(req, res) {
-  const { title } = req.body;
-  const section = await Section.create({ userId: req.user.id, title: title || 'Untitled Section' });
+  const { _id, title } = req.body;
+  const section = await createOnce(Section, _id, { userId: req.user.id, title: title || 'Untitled Section' });
   res.status(201).json(section);
 }
 
@@ -28,9 +29,8 @@ export async function deleteSection(req, res) {
   if (!section) return res.status(404).json({ error: 'Not found' });
 
   const pages = await Page.find({ sectionId: req.params.id, userId: req.user.id }).select('_id');
-  const pageIds = pages.map(p => p._id);
-  await Drawing.deleteMany({ pageId: { $in: pageIds }, userId: req.user.id });
-  await Page.deleteMany({ sectionId: req.params.id, userId: req.user.id });
+  await rememberDeleted(req.user.id, 'sections', [req.params.id]);
+  await deletePages(pages.map(p => p._id), req.user.id);
   await Section.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
   res.json({ ok: true });
 }

@@ -17,7 +17,7 @@ api.interceptors.response.use(
     if (e.response?.status === 401) {
       window.dispatchEvent(new Event('auth:expired'));
     }
-    return Promise.reject(e.response?.data?.error || e.message);
+    return Promise.reject(e.config?.raw ? e : e.response?.data?.error || e.message);
   }
 );
 

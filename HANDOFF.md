@@ -19,7 +19,8 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 | 4 Simple notes and Section books | Done. Passes on the website, Android and real Windows |
 | 5 Images, drawing, AI, search, export | Built, started before the Phase 3 and 4 gates closed, at the owner's request. Checks left: see Test gate 5 |
 | 6 Sharing | Built, started early at the owner's request. Checks left: see Test gate 6 |
-| 7 to 11 | Not started |
+| 7 Offline storage and sync | Built, started early at the owner's request. Waits for a backup of the live database and the deploy |
+| 8 to 11 | Not started |
 
 ## What to do next
 
@@ -28,16 +29,23 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 2. **Phase 4 is done.** Good to know:
    - Autosave is in `client/src/hooks/useAutosave.js`. It saves 0.9 s after a change, at once when the note is left or the app goes to the background, one save at a time, and tries again every 5 s after a failure.
    - The Windows app waits for the last save before it closes, and asks if the save fails (`desktop/main.js`).
-   - Known limit until Phase 7: text is lost if the note is left while there is no connection.
+   - On the website, text is still lost if the note is left while there is no connection. The apps keep it (Phase 7).
    - The page list no longer carries every page's text. This small server change goes out with the Phase 3 deploy; the apps and website work with or without it.
 3. **Finish Phase 5:** the checks listed under Test gate 5 in `APP_PLAN.md`.
    - Files and photos: `client/src/lib/files.js`; Android's share sheet: `AppFiles.java`; drawing: `DrawingCanvas.jsx`; PDF look: `PDF_STYLES` in `client/src/utils/exportNote.js`.
    - The reference pictures were retaken on 28 December 2026; the Windows app matches them (at most 0.26% different).
-   - Known limits: search matches whole words only; a DOC file loads its pictures from the internet; an open drawing is not saved by itself when the phone app is closed from the recent apps.
+   - Known limits: on the website, search matches whole words only; a DOC file loads its pictures from the internet; an open drawing is not saved by itself when the phone app is closed from the recent apps.
 4. **Finish Phase 6:** `npm run phone` runs the sharing and share-link checks (remove the owner's own Notespace from the phone first, with their OK).
    - Share links: `listenForLinks` in `client/src/lib/platform.js`; Android's link setting is in `AndroidManifest.xml`; the Windows app only opens links clicked inside it.
    - `client/public/.well-known/assetlinks.json` holds the fingerprint of the debug key on the computer that built the app on 28 December 2026. Add the real signing key's fingerprint in Phase 10 and remove the debug one.
-5. **Then Phase 7.**
+5. **Close Phase 7:** back up the live database, get the owner's OK, deploy the server. **The server goes first:** an app with Phase 7 shows no notes from an older server, and sends it nothing.
+   - The apps read and write only the device: `client/src/offline/store.js` (notes, images and the waiting list, one IndexedDB database per account). `client/src/offline/sync.js` sends and fetches. The files in `client/src/api` choose between device and server; the website always uses the server.
+   - Server: `lib/syncable.js` (versions, and creating with an ID the app chose, so a repeat makes no duplicate), `controllers/syncController.js`, `models/Deletion.js`.
+   - It syncs at start, after each change, when the app or the connection comes back, and every 30 s while on the screen.
+   - A new image is `local:<id>` until it is uploaded. The server never gets such an address.
+   - Text written here in a note that was deleted elsewhere comes back as a new simple note, "… (kept from this device)".
+   - Known limits: when two devices change the same note, the last one still wins until Phase 8, so **don't give the offline app to the team before Phase 8**. DOC and Markdown export wait until new pictures are uploaded; PDF works. If Android kills the app within 2 seconds of an offline sign-out, the next start signs in again; the notes were already erased from the device.
+6. **Then Phase 8.**
 
 ## Rules agreed with the owner
 
@@ -85,7 +93,7 @@ Commands for tests and real builds are at the end of `APP_PLAN.md`.
 
 ## Last test results (28 December 2026, on the owner's Windows PC)
 
-Nothing failed: lock and server 26, website 25, real Windows 38, Android emulator 27 (6 more are skipped on Android on purpose).
+Nothing failed: lock and server 31, website 26, real Windows 37 (2 skipped on purpose), Windows offline 11, Android emulator 38 (7 more are skipped on Android on purpose). A change made in the real Windows app also reached the real Android app and back by itself, within about 30 s.
 
 Not checked yet:
 - running the Windows installer itself
@@ -93,7 +101,7 @@ Not checked yet:
 
 ## Good to know
 
-- `tests/notes.js` (Phase 4) and `tests/media.js` (Phase 5) and `tests/sharing.js` (Phase 6) hold the checks that the website, Windows and Android tests share.
+- `tests/notes.js` (Phase 4) and `tests/media.js` (Phase 5) and `tests/sharing.js` (Phase 6) hold the checks that the website, Windows and Android tests share. `tests/offline.js` (Phase 7) is shared by Windows and Android; `tests/connection.js` cuts the connection for it.
 - The Windows tests also run on Linux: `cd tests && env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a node --test desktop.test.js`.
 - Some terminals set `ELECTRON_FORCE_IS_PACKAGED`, which makes the Windows app use the live website. The tests remove it; do the same when starting the app by hand against a test server.
 - `npm test` uses only the emulator `emulator-5554`, never a plugged-in phone, because it changes the PIN, screen size and airplane mode. For a personal phone use `PHONE=<serial> npm run phone`; it needs `ANDROID_HOME`, and the phone unlocked to allow the install. The emulator tests install a separate test app that talks to the test server.

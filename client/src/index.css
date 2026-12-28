@@ -139,3 +139,6 @@ body {
   .editor-toolbar::-webkit-scrollbar { display: none; }
   .editor-toolbar > * { flex-shrink: 0; }
 }
+
+/* The offline bar of the apps takes its height from the screen below it instead of making the page longer */
+#root .offline-bar + * { flex: 1 0 auto; min-height: 0; }

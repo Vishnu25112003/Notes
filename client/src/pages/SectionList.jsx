@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useSynced } from '../offline/sync.js';
 import { getSections, createSection, updateSection, deleteSection } from '../api/sections.js';
 import Loader from '../components/common/Loader.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
@@ -59,6 +60,7 @@ export default function SectionList() {
     finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+  useSynced(load);
 
   const handleCreate = async () => {
     if (!newTitle.trim()) return;

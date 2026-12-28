@@ -76,6 +76,8 @@ try {
         await tab.evaluate(() => document.fonts.ready);
         await tab.waitForTimeout(350);
         const path = `${OUT}${size}-${theme}/${name}.png`;
+        // Only the apps have it, and it shows the time
+        await tab.evaluate(() => document.querySelector('.sync-line')?.style.setProperty('visibility', 'hidden'));
         await (device?.screenshot ? device.screenshot(path) : tab.screenshot({ path }));
       } catch (e) { failures.push(`${size}-${theme}/${name}: ${e.message.split('\n')[0]}`); console.error(failures.at(-1)); }
     };

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { syncable } from '../lib/syncable.js';
 
 const drawingSchema = new mongoose.Schema(
   {
@@ -11,5 +12,6 @@ const drawingSchema = new mongoose.Schema(
 );
 
 drawingSchema.index({ userId: 1, pageId: 1 });
+drawingSchema.plugin(syncable);
 
 export default mongoose.model('Drawing', drawingSchema);

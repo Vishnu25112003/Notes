@@ -9,7 +9,7 @@ const ok = res => { assert.ok(res.status < 300, JSON.stringify(res.data)); retur
 const text = t => ({ type: 'paragraph', content: [{ type: 'text', text: t }] });
 
 // A real PNG of random dots, which cannot be compressed: 3 bytes per dot
-function photo(width, height) {
+export function photo(width, height) {
   const rows = randomFillSync(Buffer.alloc((width * 3 + 1) * height));
   for (let y = 0; y < height; y++) rows[y * (width * 3 + 1)] = 0;
   const chunk = (name, data) => {
@@ -24,8 +24,9 @@ function photo(width, height) {
 }
 
 // `ctx()` as in notes.js, plus the test `server`. `phone`: requests go outside the page, so it cannot block them.
+// `app`: images and drawings are kept on the device first (offline.js has the checks without a connection).
 // `exported(press)`: presses a format button and gives back { name, body } of the file it makes.
-export function mediaTests(ctx, { phone = false, exported } = {}) {
+export function mediaTests(ctx, { phone = false, app = false, exported } = {}) {
   const until = async (check, what) => {
     for (let i = 0; i < 80; i++) { if (await check()) return; await new Promise(r => setTimeout(r, 100)); }
     assert.fail(what);
@@ -57,8 +58,8 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     assert.ok(big.length > 11e6);
     await page.locator('input[type=file]').first().setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: big });
     await page.locator('.image-block-wrapper').waitFor({ timeout: 30000 });
-    assert.ok(server.uploads.at(-1) < 10e6, `Sent ${server.uploads.at(-1)} bytes`);
     await until(async () => (await blocks(n._id)).includes('imageBlock'), 'The image was not saved');
+    assert.ok(server.uploads.at(-1) < 10e6, `Sent ${server.uploads.at(-1)} bytes`);
     const handle = await page.getByTitle('Drag to resize').boundingBox();
     await page.mouse.move(handle.x + 11, handle.y + 11);
     await page.mouse.down();
@@ -70,7 +71,21 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     await until(async () => !(await blocks(n._id)).includes('imageBlock'), 'The image was not removed');
   });
 
-  test('without a connection an image is refused with a clear message, and the note stays', { skip: phone }, async () => {
+  test('a second picture and typing after it do not replace the first', async () => {
+    const { page } = ctx();
+    const n = await newNote('Two photos');
+    await open(n);
+    await page.locator('.tiptap p').click(); // a phone only takes typing after a tap
+    await page.keyboard.press('End');
+    for (const count of [1, 2]) {
+      await page.locator('input[type=file]').first().setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: photo(20, 20) });
+      await until(async () => await page.locator('.image-block-wrapper').count() === count, `Not ${count} pictures`);
+    }
+    await page.keyboard.insertText('below');
+    await until(async () => { const t = await blocks(n._id); return t.filter(x => x === 'imageBlock').length === 2 && /below/.test(ok(await ctx().user.get(`/notes/${n._id}`)).searchText); }, 'A picture or the text is missing');
+  });
+
+  test('without a connection an image is refused with a clear message, and the note stays', { skip: phone || app }, async () => {
     const { page } = ctx();
     const n = await newNote('No connection');
     await page.route('**/api/upload/**', r => r.abort());
@@ -78,7 +93,7 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     const said = page.waitForEvent('dialog').then(async d => { await d.accept(); return d.message(); });
     await page.locator('input[type=file]').first().setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: photo(20, 20) });
     assert.match(await said, /No internet connection/);
-    await page.unroute('**/api/upload/**');
+    await page.unrouteAll({ behavior: 'wait' });
     assert.equal(await page.locator('.tiptap').innerText(), 'start');
   });
 
@@ -94,7 +109,7 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     await page.locator('.drawing-block-wrapper img').waitFor();
     await until(async () => (await blocks(n._id)).includes('drawingBlock'), 'The drawing is not in the note');
     const id = ok(await user.get(`/notes/${n._id}`)).content.content.find(b => b.type === 'drawingBlock').attrs.drawingId;
-    assert.equal((await scene(id)).elements.length, 1);
+    await until(async () => (await scene(id))?.elements?.length === 1, 'The line was not saved');
     await page.getByTitle('Edit drawing').click();
     await canvasReady();
     await page.waitForTimeout(500);
@@ -125,12 +140,11 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     await draw(90);
     await button('SAVE & CLOSE').click();
     await page.locator('.excalidraw').waitFor({ state: 'detached' });
-    const saved = await scene(id);
-    assert.equal(saved.elements.length, 2);
-    assert.equal(saved.files.f1.dataURL, dataURL);
+    await until(async () => (await scene(id)).elements.length === 2, 'The line was not saved');
+    assert.equal((await scene(id)).files.f1.dataURL, dataURL);
   });
 
-  test('a drawing that cannot be loaded says so, and is never replaced by an empty one', { skip: phone }, async () => {
+  test('a drawing that cannot be loaded says so, and is never replaced by an empty one', { skip: phone || app }, async () => {
     const { page, user } = ctx();
     const [id, n] = await newDrawing('Unreachable');
     ok(await user.put(`/drawings/${id}`, { sceneData: { elements: [], appState: {}, marker: 'keep me' } }));
@@ -139,7 +153,7 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     await page.getByTitle('Edit drawing').click();
     await page.getByText('Could not open this drawing').waitFor();
     assert.ok(await button('SAVE').isDisabled());
-    await page.unroute('**/api/drawings/*');
+    await page.unrouteAll({ behavior: 'wait' });
     await button('TRY AGAIN').click();
     await canvasReady();
     await button('CLOSE').click();
@@ -159,7 +173,7 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     await button('SOLVE').click();
     await until(() => server.questions === before + 1, 'SOLVE sent nothing');
     await button('SAVE').click();
-    await until(async () => (await scene(id)).elements?.some(e => e.text === '42'), 'The answer is not on the drawing');
+    await until(async () => (await scene(id))?.elements?.some(e => e.text === '42'), 'The answer is not on the drawing');
     await page.getByTitle(/Auto solve/).click(); // on
     await draw(80);
     await until(() => server.questions === before + 2, 'Auto mode sent nothing');
@@ -181,6 +195,7 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     const p = ok(await user.post('/pages', { sectionId: s._id, title: 'Tangerine page' }));
     const n = await newNote('Tangerine note', doc('some fruit'));
     if (!phone) await page.setViewportSize({ width: 390, height: 800 }); // the size that had no search before
+    await page.getByText('SAVING…').waitFor({ state: 'detached' });
     for (const [title, path] of [['Tangerine page', `/sections/${s._id}/pages/${p._id}`], ['Tangerine note', `/simple/${n._id}`]]) {
       await page.goto(`${home}/sections/${s._id}`);
       await page.getByPlaceholder(/Search all notes/).fill('tangerine');

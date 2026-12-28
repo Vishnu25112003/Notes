@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { syncable } from '../lib/syncable.js';
 import { shareSchema } from './shareSchema.js';
 
 const simpleNoteSchema = new mongoose.Schema(
@@ -15,5 +16,6 @@ const simpleNoteSchema = new mongoose.Schema(
 simpleNoteSchema.index({ title: 'text', searchText: 'text' });
 simpleNoteSchema.index({ userId: 1, updatedAt: -1 });
 simpleNoteSchema.index({ 'share.sharedWith.userId': 1 });
+simpleNoteSchema.plugin(syncable);
 
 export default mongoose.model('SimpleNote', simpleNoteSchema);

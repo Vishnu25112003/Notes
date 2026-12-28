@@ -10,6 +10,8 @@ import ExportModal from '../components/common/ExportModal.jsx';
 import ShareModal from '../components/share/ShareModal.jsx';
 import { getShareSettings } from '../api/share.js';
 import { useAutosave } from '../hooks/useAutosave.js';
+import { useSynced } from '../offline/sync.js';
+import { settle } from '../offline/store.js';
 
 const BackArrow = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -65,6 +67,19 @@ export default function SimpleEditor() {
     [title, contentKey],
     !loading
   );
+
+  // Changed on another device: show it, unless something was typed here that is not stored yet
+  const [copy, setCopy] = useState(0);
+  const statusRef = useRef(saveStatus);
+  statusRef.current = saveStatus;
+  useSynced(async ids => {
+    if (loading || !ids.has(id)) return;
+    const next = await getNote(id).catch(() => null);
+    if (statusRef.current !== 'saved') return;
+    if (!next) { navigate('/simple'); return; }
+    if (next.title !== titleRef.current) setTitle(next.title);
+    if (JSON.stringify(settle(contentRef.current)) !== JSON.stringify(next.content)) { setContent(next.content); setCopy(c => c + 1); }
+  });
 
   if (loading) return <Loader fullScreen />;
 
@@ -141,6 +156,7 @@ export default function SimpleEditor() {
           }}
         />
         <Editor
+          key={copy}
           content={content}
           onChange={setContent}
           onOpenDrawing={setDrawingId}

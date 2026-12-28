@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Outlet } from 'react-router-dom';
+import { useSynced } from '../offline/sync.js';
 import { getSectionPages, getSections, reorderSectionPages } from '../api/sections.js';
 import PageTreeSidebar from '../components/tree/PageTreeSidebar.jsx';
 import SearchBar, { SEARCH_KEY } from '../components/common/SearchBar.jsx';
@@ -100,6 +101,7 @@ export default function SectionWorkspace() {
   };
 
   useEffect(() => { load(); }, [sectionId]);
+  useSynced(load);
 
   // Apply the new sibling order straight away, then persist; reload if the save fails.
   const handleReorder = async (parentId, orderedIds) => {
