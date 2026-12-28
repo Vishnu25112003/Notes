@@ -2,9 +2,9 @@
 
 Turn the Notespace website into an Android app and a Windows app with the **same design and every feature**, working online and offline.
 
-**Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for your OK to deploy the server change. Phase 4 is built and passes on the website, a real Android phone and the Windows app's code run on Linux; it waits for a run on real Windows.
+**Status:** Phases 1 and 2 done. Phase 3 is built and tested; it waits for your OK to deploy the server change. Phase 4 is done. Phases 5 and 6 pass on real Windows and the Android emulator; the few checks left need a phone or the deploy.
 **Branch:** `app`. New here? Read `HANDOFF.md` first. The live website and server stay untouched until you approve a deploy.
-**Owner's decisions, 28 December 2026:** work is backed up on `app` only. Do not merge it into `main` and do not deploy. The real-Windows checks wait until the owner is at their Windows PC.
+**Owner's decisions, 28 December 2026:** work is backed up on `app` only. Do not merge it into `main` and do not deploy. The real-Windows checks were done the same day.
 
 ## Rules
 
@@ -24,9 +24,9 @@ Marks: `[ ]` to do · `[x]` done and checked · `[!]` blocked (reason written be
 | 1 | Tools and test setup | **Done** |
 | 2 | Same-design app on Android and Windows | **Done** |
 | 3 | Sign-in, fingerprint and PIN | Tested; waits for your OK to deploy |
-| 4 | Simple notes and Section books (online) | Built; real-Windows check left |
-| 5 | Images, drawing, AI, search, export (online) | Built; 2 checks left, both on real Windows |
-| 6 | Sharing | Built; phone and real-Windows checks left |
+| 4 | Simple notes and Section books (online) | **Done** |
+| 5 | Images, drawing, AI, search, export (online) | Built; 2 checks left: see Test gate 5 |
+| 6 | Sharing | Built; opening links from other apps waits for the deploy |
 | 7 | Offline storage and sync | To do |
 | 8 | Git-style conflicts | To do |
 | 9 | Vault with fingerprint fix | To do |
@@ -148,12 +148,12 @@ Simple notes are single pages. Sections work like a book: section, pages, sub-pa
 - [x] Fix: typing just before leaving a note must not be lost
 - [x] Clear Saving / Saved / Error status
 
-**Test gate 4** (28 December 2026: passes on the website, a real Android phone and the Windows app's code run on Linux. Not yet run on real Windows, so nothing is ticked. Not tested on the phone: dragging pages, a slow save and a failed save)
-- [ ] Every action above works on both apps, and the change shows on the website
-- [ ] Opening 10 notes changes no dates
-- [ ] Type and leave at once, close the app, or press Back: nothing is lost
-- [ ] A section with 4 levels and 100 pages stays smooth
-- [ ] Deleting a page also removes its sub-pages, after a confirmation
+**Test gate 4** (28 December 2026: passes on the website, a real Android phone, the emulator and real Windows. Not tested on Android: a slow save and a failed save; dragging pages was not tested on the real phone)
+- [x] Every action above works on both apps, and the change shows on the website
+- [x] Opening 10 notes changes no dates
+- [x] Type and leave at once, close the app, or press Back: nothing is lost
+- [x] A section with 4 levels and 100 pages stays smooth
+- [x] Deleting a page also removes its sub-pages, after a confirmation
 
 ## Phase 5: Images, drawing, AI, search, export (online)
 
@@ -163,16 +163,16 @@ Simple notes are single pages. Sections work like a book: section, pages, sub-pa
 - [x] Search across notes and pages, opening the right result
 - [x] Export: PDF, DOC, Markdown, TXT. Android uses the save/share sheet because website-style downloads don't work inside an app
 
-**Test gate 5** (28 December 2026: passes on the website, a real Android phone and the Windows app's code run on Linux, with stand-ins for the AI and the image store. Nothing is ticked until these are checked too:)
+**Test gate 5** (28 December 2026: passes on the website, a real Android phone, the emulator and real Windows, with stand-ins for the AI and the image store)
 - [x] A photo taken with the phone's camera arrives in the note (the camera and the photo picker both open)
 - [x] The real AI answers a sum and a text question, using the live key (`npm run ai` in `tests/`)
-- [ ] Windows' own Save window when exporting, and the DOC file opened in Word (the exported files themselves are checked in the Windows app's code on Linux)
-- [ ] The whole suite on real Windows
+- [x] Windows' own Save window when exporting, and the DOC file opened in Word 2013. Fixed on the way: the window's title was an internal address, and pictures ran off the page in Word
+- [x] The whole suite on real Windows
 
 - [ ] Large photo, denied permission and lost connection are handled
 - [ ] A drawing made on the phone opens correctly on Windows and the website
-- [ ] AI answers a sum and a text question; nothing is sent while offline
-- [ ] All four export types open correctly, including images and drawings
+- [x] AI answers a sum and a text question; nothing is sent while offline
+- [x] All four export types open correctly, including images and drawings
 
 ## Phase 6: Sharing
 
@@ -183,11 +183,11 @@ Simple notes are single pages. Sections work like a book: section, pages, sub-pa
 - [x] Share links use the website address, not the app's internal one
 - [ ] Tapping a share link opens the app if installed, otherwise the website
 
-**Test gate 6** (two test users. 28 December 2026: passes on the website, the server and the Windows app's code run on Linux. Not yet run on the phone or real Windows, so nothing is ticked. Links from other apps open the app by themselves only after the website carrying `assetlinks.json` is deployed)
-- [ ] View-only users can't edit, tested in the app and directly against the server
-- [ ] Edit users can edit and add pages; the owner sees them
-- [ ] Removing someone stops their access
-- [ ] Request, approve and deny all work from both sides
+**Test gate 6** (two test users. 28 December 2026: passes on the website, the server, real Windows and the Android emulator. Not yet run on the real phone. Links from other apps open the app by themselves only after the website carrying `assetlinks.json` is deployed)
+- [x] View-only users can't edit, tested in the app and directly against the server
+- [x] Edit users can edit and add pages; the owner sees them
+- [x] Removing someone stops their access
+- [x] Request, approve and deny all work from both sides
 - [ ] Links open correctly from another app
 
 ## Phase 7: Offline storage and sync

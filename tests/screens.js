@@ -123,7 +123,7 @@ try {
 
     const { ctx, tab, shot, visit, press } = await open(size, theme, true);
     await shot('10-home', visit('/', 'Simple Mode'));
-    await shot('11-add-device', async () => { await press(/Add Device|Lock & devices/); await tab.getByText('This device').waitFor(); });
+    await shot('11-add-device', async () => { await press(/Add Device|Lock & devices/); await tab.getByText('This device', { exact: true }).waitFor(); });
     await shot('12-simple-list', visit('/simple', 'Trip plan'));
     await shot('13-note-menu', () => press('Options for Trip plan'));
     await shot('14-note', visit(`/simple/${note._id}`, 'Weekend trip'));

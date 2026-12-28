@@ -193,7 +193,7 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     const url = 'https://res.cloudinary.com/demo/image/upload/sample.jpg';
     const n = await newNote('A <b> & c: plan', doc(
       { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Big heading' }] }, text('Plain words'),
-      { type: 'imageBlock', attrs: { src: url, alt: 'pic' } }, { type: 'drawingBlock', attrs: { drawingId: 'x', exportUrl: url } },
+      { type: 'imageBlock', attrs: { src: url, alt: 'pic' } }, { type: 'drawingBlock', attrs: { drawingId: 'x', exportUrl: url, width: '50%' } },
     ));
     await open(n);
     await button('EXPORT').click();
@@ -203,8 +203,11 @@ export function mediaTests(ctx, { phone = false, exported } = {}) {
     assert.match(String(txt.body), /^A <b> & c: plan\s+Big heading\s+Plain words/);
     assert.match(String(md.body), /# Big heading[\s\S]*Plain words/);
     assert.equal(String(md.body).split(url).length - 1, 2, 'Markdown lost a picture');
-    assert.match(String(word.body), /A &lt;b> &amp; c: plan<\/h1>/);
+    assert.match(String(word.body), /A &lt;b&gt; &amp; c: plan<\/h1>/);
     assert.equal(String(word.body).split(url).length - 1, 2, 'DOC lost a picture');
+    const sizes = [...String(word.body).matchAll(/ width="(\d+)" height="(\d+)"/g)].map(m => [+m[1], +m[2]]);
+    assert.deepEqual(sizes.map(s => s[0]), [600, 300], 'Pictures would run off the page in Word');
+    assert.ok(Math.abs(sizes[0][1] - 2 * sizes[1][1]) <= 1 && sizes[0][1] < 600, `Pictures would be squashed in Word: ${sizes}`);
     assert.equal(pdf.body.subarray(0, 5).toString(), '%PDF-');
     assert.ok(pdf.body.length > 10000, `The PDF is only ${pdf.body.length} bytes`);
     return pdf;

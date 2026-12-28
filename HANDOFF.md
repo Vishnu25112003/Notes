@@ -16,7 +16,7 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 | 1 Tools and tests | Done |
 | 2 Same-design app on Android and Windows | Done |
 | 3 Sign-in, app lock, devices | Tested, including a real fingerprint. Waits for the deploy (below) |
-| 4 Simple notes and Section books | Built. Passes on the website, a real Android phone and the Windows app's code run on Linux; real Windows not run yet |
+| 4 Simple notes and Section books | Done. Passes on the website, Android and real Windows |
 | 5 Images, drawing, AI, search, export | Built, started before the Phase 3 and 4 gates closed, at the owner's request. Checks left: see Test gate 5 |
 | 6 Sharing | Built, started early at the owner's request. Checks left: see Test gate 6 |
 | 7 to 11 | Not started |
@@ -25,14 +25,14 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 
 1. **Finish Phase 3**
    - Deploy the server change, after the owner's OK. It is backward compatible with the website. Until then, the apps don't get 90-day sign-ins or the device list from the live server.
-2. **Finish Phase 4:** run `npm test` in `tests/` on a Windows PC with the emulator. The same checks passed on a real phone on 28 December, but the emulator suite has not been run since they were added. Rebuild first (`npm run build`, `npm run build:app`, `sh tests/build-android.sh`).
+2. **Phase 4 is done.** Good to know:
    - Autosave is in `client/src/hooks/useAutosave.js`. It saves 0.9 s after a change, at once when the note is left or the app goes to the background, one save at a time, and tries again every 5 s after a failure.
    - The Windows app waits for the last save before it closes, and asks if the save fails (`desktop/main.js`).
    - Known limit until Phase 7: text is lost if the note is left while there is no connection.
    - The page list no longer carries every page's text. This small server change goes out with the Phase 3 deploy; the apps and website work with or without it.
 3. **Finish Phase 5:** the checks listed under Test gate 5 in `APP_PLAN.md`.
    - Files and photos: `client/src/lib/files.js`; Android's share sheet: `AppFiles.java`; drawing: `DrawingCanvas.jsx`; PDF look: `PDF_STYLES` in `client/src/utils/exportNote.js`.
-   - The reference pictures of the drawing screen and the phone section screen are now out of date (new SOLVE button and search box). Retake them on Windows with `npm run screens`.
+   - The reference pictures were retaken on 28 December 2026; the Windows app matches them (at most 0.26% different).
    - Known limits: search matches whole words only; a DOC file loads its pictures from the internet; an open drawing is not saved by itself when the phone app is closed from the recent apps.
 4. **Finish Phase 6:** `npm run phone` runs the sharing and share-link checks (remove the owner's own Notespace from the phone first, with their OK).
    - Share links: `listenForLinks` in `client/src/lib/platform.js`; Android's link setting is in `AndroidManifest.xml`; the Windows app only opens links clicked inside it.
@@ -83,9 +83,9 @@ The server needs its own `server/.env`, which is not in Git. Get the values from
 
 Commands for tests and real builds are at the end of `APP_PLAN.md`.
 
-## Last test results (Phase 3)
+## Last test results (28 December 2026, on the owner's Windows PC)
 
-49 of 49 passed: lock and server 25, Windows 13, Android emulator 10, website sign-in 1.
+Nothing failed: lock and server 26, website 25, real Windows 38, Android emulator 27 (6 more are skipped on Android on purpose).
 
 Not checked yet:
 - running the Windows installer itself

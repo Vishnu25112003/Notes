@@ -66,6 +66,8 @@ export async function openAndroid(serverPort, { install = true } = {}) {
   let device;
   for (let i = 0; !device && i < 20; i++) { // a fresh service needs a moment to find the emulator
     if (i) await new Promise(r => setTimeout(r, 500));
+    // A service left from an earlier run doesn't notice an emulator started after it
+    if (i === 4) { await adb('kill-server'); await adb('--one-device', 'no-usb-device', 'start-server'); }
     device = (await _android.devices({ port: PORT })).find(d => d.serial() === SERIAL);
   }
   if (!device) throw new Error(`${SERIAL} is not running`);

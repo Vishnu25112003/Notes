@@ -21,7 +21,7 @@ export default function SaveStatus({ status }) {
     return (
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: "'JetBrains Mono', monospace", fontSize: 11, letterSpacing: '0.08em', color: 'var(--success)' }}>
         <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--success)', display: 'block' }} />
-        SAVED · {time}
+        SAVED <span className="hidden md:inline">· {time}</span>
       </span>
     );
   }

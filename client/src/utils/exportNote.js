@@ -92,9 +92,25 @@ function buildDocument(rawTitle, content) {
 <body><h1 class="note-title">${title}</h1><hr class="title-rule">${noteToHTML(content)}</body></html>`;
 }
 
+// Word ignores % widths and needs both sides in pixels; an A4 page has room for about 600 x 900
+async function sizeImagesForWord(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  await Promise.all([...doc.images].map(async img => {
+    const width = 6 * (parseFloat(img.style.width) || 100);
+    const picture = new Image();
+    picture.src = img.src;
+    try { await picture.decode(); } catch { return; } // can't be loaded: Word shows an empty frame anyway
+    const scale = Math.min(width / picture.naturalWidth, 900 / picture.naturalHeight);
+    img.width = Math.round(picture.naturalWidth * scale);
+    img.height = Math.round(picture.naturalHeight * scale);
+    img.style.width = '';
+  }));
+  return doc.documentElement.innerHTML;
+}
+
 // Word opens HTML saved with a .doc extension and preserves formatting/images
-export function exportDoc(title, content) {
-  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">${buildDocument(title, content).replace(/^<!DOCTYPE html><html>/, '')}`;
+export async function exportDoc(title, content) {
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">${await sizeImagesForWord(buildDocument(title, content))}</html>`;
   return saveFile(new Blob(['﻿', html], { type: 'application/msword' }), `${safeFilename(title)}.doc`);
 }
 

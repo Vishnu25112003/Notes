@@ -135,6 +135,8 @@ else {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(allowed.has(permission)));
     // The usual menu without the developer tools, which could reach behind the lock screen
     if (app.isPackaged) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] }]));
+    // Without a title the Save window shows the file's internal blob: address
+    session.defaultSession.on('will-download', (_e, item) => item.setSaveDialogOptions({ title: 'Save' }));
     lock = openLock();
     powerMonitor.on('lock-screen', () => { if (lock.lockNow()) announceLock(); });
     protocol.handle('app', serve);
