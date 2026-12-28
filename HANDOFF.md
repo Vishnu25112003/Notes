@@ -41,6 +41,8 @@ Turn the Notespace website into an **Android app and a Windows app** with the sa
 - Same design as the website. No new UI library or design change without asking.
 - Tests never touch the live database.
 - Merging, deploying and publishing need the owner's OK.
+- To make a test version to share: `sh tests/build-android.sh live` builds `tests/output/Notespace.apk`, which uses the live website and real accounts. On 28 December 2026 the owner signed in with it on their own phone and made a note. It is still installed there, so `npm run phone` refuses to run until they remove it.
+- Cloudflare, in front of Render, answers plain programs such as `curl` with 429. That is not an app error.
 
 ## How it is built
 
